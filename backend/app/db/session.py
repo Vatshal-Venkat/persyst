@@ -40,9 +40,9 @@ def _apply_tenant_context(
 
 class Database:
     def __init__(self, url: str, **engine_kwargs: Any) -> None:
-        self.engine: AsyncEngine = create_async_engine(
-            url, pool_pre_ping=True, pool_size=10, max_overflow=10, **engine_kwargs
-        )
+        options: dict[str, Any] = {"pool_pre_ping": True, "pool_size": 10, "max_overflow": 10}
+        options.update(engine_kwargs)
+        self.engine: AsyncEngine = create_async_engine(url, **options)
         self.sessionmaker = async_sessionmaker(
             self.engine, expire_on_commit=False, sync_session_class=TenantScopedSession
         )

@@ -162,3 +162,39 @@ def decode_access_token(token: str, settings: Settings) -> AccessClaims:
         )
     except (KeyError, ValueError):
         raise invalid from None
+
+
+# ---------------------------------------------------------------- platform admin tokens
+# Separate token type ("platform") so a tenant access token can never act as a platform token.
+
+
+def create_platform_token(admin_id: uuid.UUID, settings: Settings) -> str:
+    now = int(time.time())
+    payload = {
+        "sub": str(admin_id),
+        "typ": "platform",
+        "iss": JWT_ISSUER,
+        "iat": now,
+        "exp": now + settings.platform_token_ttl_seconds,
+    }
+    return jwt.encode(payload, settings.jwt_secret.get_secret_value(), algorithm=JWT_ALGORITHM)
+
+
+def decode_platform_token(token: str, settings: Settings) -> uuid.UUID:
+    invalid = AppError(401, "invalid_token", "Please sign in to the platform console again.")
+    try:
+        payload = jwt.decode(
+            token,
+            settings.jwt_secret.get_secret_value(),
+            algorithms=[JWT_ALGORITHM],
+            issuer=JWT_ISSUER,
+            options={"require": ["exp", "iat", "sub", "iss"]},
+        )
+    except jwt.PyJWTError:
+        raise invalid from None
+    if payload.get("typ") != "platform":
+        raise invalid
+    try:
+        return uuid.UUID(payload["sub"])
+    except (KeyError, ValueError):
+        raise invalid from None

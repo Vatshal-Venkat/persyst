@@ -50,6 +50,27 @@ class Settings(BaseSettings):
 
     log_json: bool = False
 
+    # Platform admin console (separate DB role that cannot read tenant tables)
+    platform_database_url: str | None = None
+    platform_token_ttl_seconds: int = 30 * 60
+
+    # Secret encryption: per-tenant data keys wrapped by a key-encryption key.
+    # "local" = KEK from PERSYST_MASTER_KEY (base64, 32 bytes). "aws_kms" comes later.
+    key_provider: Literal["local", "aws_kms"] = "local"
+    master_key: SecretStr
+
+    # Connectors
+    connector_timeout_seconds: float = 10.0
+    # Only for local dev/tests: lets connectors reach private/loopback hosts. Link-local
+    # (cloud metadata) and multicast are blocked regardless.
+    connector_allow_private_hosts: bool = False
+    # Refuse unencrypted connections to customer systems.
+    connector_require_tls: bool = True
+    # Extra CIDRs to block (e.g. our VPC range).
+    connector_denied_cidrs: list[str] = []
+    # Static egress IPs customers must allowlist (shown in connector forms).
+    egress_ips: list[str] = []
+
     @model_validator(mode="after")
     def _check(self) -> Settings:
         if len(self.jwt_secret.get_secret_value()) < 32:
@@ -59,6 +80,8 @@ class Settings(BaseSettings):
                 raise ValueError("PERSYST_COOKIE_SECURE must be true in prod")
             if self.email_backend != "ses":
                 raise ValueError("PERSYST_EMAIL_BACKEND must be 'ses' in prod")
+            if self.connector_allow_private_hosts or not self.connector_require_tls:
+                raise ValueError("Connector network/TLS relaxations are not allowed in prod")
         return self
 
     @property

@@ -1,0 +1,60 @@
+- id: mysql
+  name: MySQL
+  category: databases
+  engine: sql
+  profile: mysql
+  order: 20
+  description: Ask questions about any MySQL database.
+  docs_url: https://dev.mysql.com/doc/refman/8.0/en/create-user.html
+  keywords: [mysql]
+  defaults: {port: 3306, sslmode: require}
+  hidden_fields: [schemas]
+  help: |
+    Create a read-only user for Persyst:
+
+      CREATE USER 'persyst_reader'@'%' IDENTIFIED BY '<strong password>';
+      GRANT SELECT, SHOW VIEW ON <db>.* TO 'persyst_reader'@'%';
+
+- id: mariadb
+  name: MariaDB
+  category: databases
+  engine: sql
+  profile: mysql
+  order: 21
+  description: MariaDB, via the MySQL protocol.
+  keywords: [mariadb, mysql]
+  defaults: {port: 3306, sslmode: require}
+  hidden_fields: [schemas]
+
+- id: aurora-mysql
+  name: Amazon RDS / Aurora MySQL
+  category: databases
+  engine: sql
+  profile: mysql
+  order: 22
+  description: MySQL on Amazon RDS or Aurora.
+  keywords: [aws, rds, aurora, mysql]
+  defaults: {port: 3306, sslmode: require}
+  hidden_fields: [schemas]
+
+- id: planetscale
+  name: PlanetScale
+  category: databases
+  engine: sql
+  profile: mysql
+  order: 23
+  description: PlanetScale (MySQL-compatible). Requires verified TLS.
+  docs_url: https://planetscale.com/docs/concepts/connection-strings
+  keywords: [planetscale, mysql, vitess]
+  defaults: {port: 3306, sslmode: verify-full}
+  hidden_fields: [schemas]
+
+- id: other-sql
+  name: Other SQL database
+  category: custom
+  engine: sql
+  order: 1
+  description: Any database that speaks the PostgreSQL or MySQL protocol.
+  keywords: [custom, sql, other, cockroach, timescale, tidb, yugabyte]
+  profile_choices: [postgres, mysql]
+  defaults: {sslmode: require}

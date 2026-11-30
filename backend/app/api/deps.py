@@ -32,7 +32,11 @@ def get_settings(request: Request) -> Settings:
 def get_services(request: Request) -> Services:
     state = request.app.state
     return Services(
-        settings=state.settings, limiter=state.limiter, email=state.email, notifier=state.notifier
+        settings=state.settings,
+        limiter=state.limiter,
+        email=state.email,
+        notifier=state.notifier,
+        box=state.secret_box,
     )
 
 

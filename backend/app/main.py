@@ -8,13 +8,16 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from app.api.router import api_router
+from app.connectors import catalog
 from app.core.config import Settings, get_settings
+from app.core.crypto import build_key_provider
 from app.core.email import build_email_sender
 from app.core.errors import install_error_handlers
 from app.core.logging import RequestContextMiddleware, configure_logging
 from app.core.notify import TeamNotifier
 from app.core.ratelimit import InMemoryRateLimiter
 from app.db.session import Database
+from app.sources.keyring import SecretBox
 
 API_PREFIX = "/api/v1"
 
@@ -22,12 +25,20 @@ API_PREFIX = "/api/v1"
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     configure_logging(settings)
+    catalog.presets()  # validate every preset YAML at startup (fail fast)
     db = Database(settings.database_url)
+    platform_db = (
+        Database(settings.platform_database_url, pool_size=2, max_overflow=2)
+        if settings.platform_database_url
+        else None
+    )
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         yield
         await db.dispose()
+        if platform_db is not None:
+            await platform_db.dispose()
 
     show_docs = settings.env != "prod"
     app = FastAPI(
@@ -40,6 +51,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.state.settings = settings
     app.state.db = db
+    app.state.platform_db = platform_db
+    app.state.secret_box = SecretBox(build_key_provider(settings))
     app.state.limiter = InMemoryRateLimiter()
     app.state.email = build_email_sender(settings)
     app.state.notifier = TeamNotifier(settings, app.state.email)

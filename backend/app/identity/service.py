@@ -32,6 +32,7 @@ from app.identity import emails
 from app.identity import schemas as s
 from app.identity.models import ROLE_ADMIN, AuthSession, Invitation, PasswordReset, User
 from app.identity.principal import Principal
+from app.sources.keyring import SecretBox
 from app.tenancy.codes import format_tenant_code, generate_tenant_code, normalize_tenant_code
 from app.tenancy.models import Tenant
 
@@ -42,6 +43,7 @@ class Services:
     limiter: RateLimiter
     email: EmailSender
     notifier: TeamNotifier
+    box: SecretBox
 
 
 @dataclass(frozen=True)

@@ -28,14 +28,23 @@ from app.main import create_app
 BACKEND = Path(__file__).resolve().parents[1]
 OWNER_PW = "owner_test_pw"
 APP_PW = "app_test_pw"
-TABLES = "tenants, users, invitations, auth_sessions, password_resets, audit_events"
+PLATFORM_PW = "platform_test_pw"
+TABLES = (
+    "tenants, users, invitations, auth_sessions, password_resets, audit_events, tenant_keys, "
+    "data_sources, schema_snapshots, exposure_objects, source_access, connector_requests, "
+    "connector_request_groups, notifications, platform_admins"
+)
 STRONG_PASSWORD = "correct-horse-battery-staple"
+TEST_MASTER_KEY = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="  # bytes 0..31, tests only
 
 
 @dataclass(frozen=True)
 class DbUrls:
     app: str
     owner: str
+    platform: str
+    host: str
+    port: int
 
 
 @pytest.fixture(scope="session")
@@ -63,14 +72,24 @@ def _in_thread(fn: Callable[[], Any]) -> Any:
 def db_urls(pg_admin_url: str) -> Iterator[DbUrls]:
     db_name = f"persyst_test_{uuid.uuid4().hex[:8]}"
     base = pg_admin_url.replace("postgresql://", "").split("@", 1)[1].rsplit("/", 1)[0]
+    host, _, port = base.rpartition(":")
     urls = DbUrls(
         app=f"postgresql+asyncpg://persyst_app:{APP_PW}@{base}/{db_name}",
         owner=f"postgresql+asyncpg://persyst_owner:{OWNER_PW}@{base}/{db_name}",
+        platform=f"postgresql+asyncpg://persyst_platform:{PLATFORM_PW}@{base}/{db_name}",
+        host=host,
+        port=int(port),
     )
 
     def setup() -> None:
         asyncio.run(
-            bootstrap_database(pg_admin_url, db_name, owner_password=OWNER_PW, app_password=APP_PW)
+            bootstrap_database(
+                pg_admin_url,
+                db_name,
+                owner_password=OWNER_PW,
+                app_password=APP_PW,
+                platform_password=PLATFORM_PW,
+            )
         )
         cfg = Config(str(BACKEND / "alembic.ini"))
         cfg.set_main_option("script_location", str(BACKEND / "migrations"))
@@ -80,6 +99,14 @@ def db_urls(pg_admin_url: str) -> Iterator[DbUrls]:
     _in_thread(setup)
     yield urls
     _in_thread(lambda: asyncio.run(drop_database(pg_admin_url, db_name)))
+
+
+@pytest.fixture(scope="session")
+async def platform_engine(db_urls: DbUrls) -> AsyncIterator[AsyncEngine]:
+    """Raw connection as the platform role, for privilege tests."""
+    engine = create_async_engine(db_urls.platform)
+    yield engine
+    await engine.dispose()
 
 
 @pytest.fixture(scope="session")
@@ -93,6 +120,12 @@ def settings(db_urls: DbUrls) -> Settings:
         cookie_secure=False,
         email_backend="memory",
         public_app_url="http://app.test",
+        platform_database_url=db_urls.platform,
+        master_key=TEST_MASTER_KEY,  # type: ignore[arg-type]
+        # The "customer" databases in tests live on this machine without TLS.
+        connector_allow_private_hosts=True,
+        connector_require_tls=False,
+        egress_ips=["203.0.113.10"],
     )
 
 
@@ -101,6 +134,7 @@ async def app(settings: Settings) -> AsyncIterator[Any]:
     application = create_app(settings)
     yield application
     await application.state.db.dispose()
+    await application.state.platform_db.dispose()
 
 
 @pytest.fixture(scope="session")
@@ -124,13 +158,68 @@ async def clean_db(app: Any, owner_engine: AsyncEngine) -> None:
         await conn.execute(text(f"TRUNCATE {TABLES} CASCADE"))
     app.state.limiter.reset()
     app.state.email.outbox.clear()
+    app.state.secret_box.cache.clear()
+
+
+# ---------------------------------------------------------------- a fake "customer" database
+
+CUSTOMER_DB = "acme_sales"
+CUSTOMER_SQL = """
+CREATE TABLE customers (id serial PRIMARY KEY, name text NOT NULL, email text, region text);
+CREATE TABLE orders (id serial PRIMARY KEY, customer_id int REFERENCES customers(id),
+                     amount numeric(12,2) NOT NULL, ordered_at date NOT NULL);
+CREATE VIEW order_totals AS SELECT customer_id, sum(amount) AS total FROM orders GROUP BY 1;
+CREATE SCHEMA internal;
+CREATE TABLE internal.audit_trail (id serial PRIMARY KEY, note text);
+INSERT INTO customers (name, email, region) VALUES ('Ada', 'ada@x.com', 'EU'), ('Lin', 'lin@x.com', 'APAC');
+INSERT INTO orders (customer_id, amount, ordered_at) VALUES (1, 120.50, '2026-10-02'), (2, 80, '2026-10-05');
+"""
+
+
+@dataclass(frozen=True)
+class CustomerDb:
+    host: str
+    port: int
+    database: str
+    reader: str  # SELECT-only
+    writer: str  # can INSERT into orders
+
+
+@pytest.fixture(scope="session")
+def customer_db(pg_admin_url: str, db_urls: DbUrls) -> Iterator[CustomerDb]:
+    import asyncpg
+
+    async def setup() -> None:
+        admin = await asyncpg.connect(pg_admin_url)
+        try:
+            await admin.execute(f"DROP DATABASE IF EXISTS {CUSTOMER_DB} WITH (FORCE)")
+            await admin.execute(f"CREATE DATABASE {CUSTOMER_DB}")
+            for role in ("acme_reader", "acme_writer"):
+                if not await admin.fetchval("SELECT 1 FROM pg_roles WHERE rolname=$1", role):
+                    await admin.execute(f"CREATE ROLE {role} LOGIN PASSWORD 'pw-{role}'")
+        finally:
+            await admin.close()
+        base = pg_admin_url.rsplit("/", 1)[0]
+        conn = await asyncpg.connect(f"{base}/{CUSTOMER_DB}")
+        try:
+            await conn.execute(CUSTOMER_SQL)
+            await conn.execute(
+                "GRANT USAGE ON SCHEMA public TO acme_reader, acme_writer;"
+                "GRANT SELECT ON customers, orders, order_totals TO acme_reader, acme_writer;"
+                "GRANT INSERT ON orders TO acme_writer;"
+            )
+        finally:
+            await conn.close()
+
+    _in_thread(lambda: asyncio.run(setup()))
+    yield CustomerDb(db_urls.host, db_urls.port, CUSTOMER_DB, "acme_reader", "acme_writer")
 
 
 @pytest.fixture(autouse=True)
 def _clean_state(request: pytest.FixtureRequest) -> None:
     """Every DB-backed test starts from empty tables, a fresh limiter and an empty outbox.
     Pure unit tests don't touch the database at all."""
-    if {"app", "app_engine", "owner_engine"} & set(request.fixturenames):
+    if {"app", "app_engine", "owner_engine", "platform_engine"} & set(request.fixturenames):
         request.getfixturevalue("clean_db")
 
 

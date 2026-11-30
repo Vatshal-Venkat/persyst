@@ -10,7 +10,16 @@ Notes for Claude (and humans) working in this repo. Keep this file short and cur
 
 ## Status
 
-- **Backend M0 done (2026-11-30):** FastAPI foundation in `backend/`: registration with Tenant ID, login, sessions/refresh/CSRF, invites, user management, password + Tenant ID recovery, audit log, RLS. 52 tests green. Platform admin console, connectors, chat: not started.
+- **Backend M0 done (2026-11-30):** FastAPI foundation in `backend/`: registration with Tenant ID, login, sessions/refresh/CSRF, invites, user management, password + Tenant ID recovery, audit log, RLS.
+- **Backend M1 done (2026-11-30):**
+  - Connector framework: engines plus YAML presets in `app/connectors/presets/`.
+  - SQL engine with Postgres and MySQL drivers; staged test, privilege check, discovery with drift diff.
+  - Envelope-encrypted secrets (`app/core/crypto.py`, `app/sources/keyring.py`) and the SSRF guard (`app/connectors/guards/network.py`).
+  - Exposure allowlist with hidden columns and PII flags; per-source access.
+  - Connector requests with team notification and in-app notifications.
+  - Platform console on its own DB role (`persyst_platform`).
+  - 132 tests green. MySQL is only unit-tested because there's no MySQL server locally.
+- **Next:** M2 chat (agent loop, sqlglot validator, read-only execution, SSE). Query execution is not built yet.
 - **Frontend: not started.** The owner wants the backend solid first.
 - Origin: `Multi-Tenant AI-Driven Data Access Platform.pdf` (ChatGPT-generated brief). Our docs refine and correct it (ARCHITECTURE.md §14).
 
@@ -70,6 +79,16 @@ Backend conventions learned in M0:
 - Never `rollback()` and then read ORM objects, because rollback expires them and causes MissingGreenlet.
 - Pre-auth flows use compound tokens `<tenant>.<row>.<secret>` so they can bind the tenant and then query under RLS.
 - Migrations are hand-written; `tests/test_migrations.py` fails if models drift from them.
+- Three DB roles:
+  - `persyst_owner`: migrations, BYPASSRLS.
+  - `persyst_app`: the API, under RLS.
+  - `persyst_platform`: the staff console; no tenant-table grants, only `persyst_platform_*` SECURITY DEFINER functions.
+- Tenant-free tables (`connector_request_groups`, `platform_admins`) are never granted to the app role.
+- Never call a customer system inside an open DB transaction: load and decrypt, `commit()`, do network I/O, then re-read with `populate_existing=True` and write.
+- New connector: write a preset YAML (startup validation fails fast on mistakes). New engine: implement `connectors.sdk.Engine` and register it in `connectors/engines/__init__.py`.
+- Login and lookup forms take plain strings for email. Only registration and invite fields use `EmailStr`, which rejects reserved TLDs like `.local`/`.test`.
+- `scripts/create_platform_admin.py` creates staff logins.
+- `dev_db.py` seeds the `demo_shop` customer DB (user `demo_reader` / `demo-reader-pw`, sslmode `disable`).
 
 ## Testing must-haves
 

@@ -1,0 +1,18 @@
+id: postgres
+name: PostgreSQL
+category: databases
+engine: sql
+profile: postgres
+order: 10
+description: Ask questions about any PostgreSQL database.
+docs_url: https://www.postgresql.org/docs/current/sql-createrole.html
+keywords: [postgres, pg, psql, rds]
+defaults: {port: 5432, sslmode: require}
+help: |
+  Create a read-only user for Persyst (run as an admin, then pick which tables to expose here):
+
+    CREATE ROLE persyst_reader LOGIN PASSWORD '<strong password>';
+    GRANT CONNECT ON DATABASE <db> TO persyst_reader;
+    GRANT USAGE ON SCHEMA public TO persyst_reader;
+    GRANT SELECT ON ALL TABLES IN SCHEMA public TO persyst_reader;
+    ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO persyst_reader;

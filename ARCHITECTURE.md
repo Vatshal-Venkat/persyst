@@ -338,7 +338,7 @@ All tables have `id uuid pk`, `created_at`, `updated_at`. Tables marked † have
 | `data_sources` † | engine, preset_id (nullable for custom), name, description, status, config jsonb (non-secret), secret_enc bytea, secret_key_version, config_version int, transport, last_tested_at, last_error, health jsonb, created_by |
 | `schema_snapshots` † | source_id, version, snapshot jsonb, discovered_at, diff_from_prev jsonb |
 | `exposure_objects` † | source_id, kind (`table`/`collection`/`project`/`operation`/`mcp_tool`), object_path (`schema.table`, collection, Jira project key, `GET /invoices/{id}`, MCP tool name), enabled, description, synonyms text[], read_only_confirmed_by/at (operations & MCP tools), spec jsonb (operation/tool schema snapshot) |
-| `exposure_columns` † | exposure_object_id, column_name, hidden bool, description, pii_flag |
+| *(column settings)* | Stored as a `columns` JSONB list on `exposure_objects` (`{name, hidden, description}`) instead of a separate table. PII suspicion is computed from column names at read time. |
 | `source_access` † | source_id, scope (`all`/`users`), user_id nullable |
 | `conversations` † | user_id, title, archived, summary text |
 | `messages` † | conversation_id, role (`user`/`assistant`), content text, model, input_tokens, output_tokens, status |

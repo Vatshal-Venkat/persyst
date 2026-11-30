@@ -1,0 +1,35 @@
+# Postgres-compatible services: same driver, different defaults and help text.
+- id: supabase
+  name: Supabase
+  category: databases
+  engine: sql
+  profile: postgres
+  order: 11
+  description: Supabase's Postgres database (use the direct connection or session pooler).
+  docs_url: https://supabase.com/docs/guides/database/connecting-to-postgres
+  keywords: [supabase, postgres]
+  defaults: {port: 5432, sslmode: require, database: postgres}
+  help: Use Project Settings > Database > Connection string, and a read-only role.
+
+- id: neon
+  name: Neon
+  category: databases
+  engine: sql
+  profile: postgres
+  order: 12
+  description: Serverless Postgres by Neon.
+  docs_url: https://neon.tech/docs/connect/connect-from-any-app
+  keywords: [neon, postgres, serverless]
+  defaults: {port: 5432, sslmode: require}
+
+- id: aurora-postgres
+  name: Amazon RDS / Aurora PostgreSQL
+  category: databases
+  engine: sql
+  profile: postgres
+  order: 13
+  description: PostgreSQL on Amazon RDS or Aurora.
+  docs_url: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_ConnectToPostgreSQLInstance.html
+  keywords: [aws, rds, aurora, postgres]
+  defaults: {port: 5432, sslmode: require}
+  help: Allow Persyst's egress IPs in the instance's security group, and use a read-only user.

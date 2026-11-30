@@ -17,6 +17,9 @@ dependencies = [
     "structlog>=24.4",
     "httpx>=0.28",
     "anyio>=4.6",
+    "cryptography>=43",
+    "pyyaml>=6.0.2",
+    "aiomysql>=0.2",
 ]
 
 [dependency-groups]
@@ -25,6 +28,7 @@ dev = [
     "pytest-asyncio>=1.0",
     "ruff>=0.8",
     "mypy>=1.13",
+    "types-pyyaml>=6.0",
     # Embedded PostgreSQL for local dev/tests when Docker is unavailable (wheels: py<=3.12).
     "pgserver>=0.1.4; python_version < '3.13'",
 ]
@@ -49,7 +53,7 @@ select = ["E", "F", "I", "B", "UP", "S", "ASYNC", "SIM", "RUF"]
 ignore = ["B008"]  # FastAPI Depends() in defaults
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S101", "S105", "S106"]
+"tests/**" = ["S101", "S104", "S105", "S106", "E501"]
 "migrations/**" = ["S608"]
 
 [tool.mypy]
@@ -59,5 +63,5 @@ plugins = ["pydantic.mypy"]
 exclude = ["migrations/", "tests/"]
 
 [[tool.mypy.overrides]]
-module = ["asyncpg", "asyncpg.*", "pgserver"]
+module = ["asyncpg", "asyncpg.*", "pgserver", "aiomysql", "aiomysql.*", "pymysql", "pymysql.*"]
 ignore_missing_imports = true
