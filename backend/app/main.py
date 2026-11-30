@@ -1,4 +1,8 @@
-"""App factory. Run with:  uv run uvicorn app.main:app --reload  (or app.main:create_app --factory)"""
+"""App factory.
+
+Run with:  uv run uvicorn app.main:app --reload
+Or:        uv run uvicorn app.main:create_app --factory --reload
+"""
 
 from __future__ import annotations
 
