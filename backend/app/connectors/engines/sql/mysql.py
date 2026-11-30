@@ -76,13 +76,44 @@ class MySqlDriver(SqlDriver):
             autocommit=True,
             init_command=(
                 "SET SESSION TRANSACTION READ ONLY, "
-                f"SESSION MAX_EXECUTION_TIME={int(timeout * 1000)}"
+                f"SESSION MAX_EXECUTION_TIME={int(ctx.settings.query_timeout_seconds * 1000)}"
             ),
             program_name="persyst",
         )
 
     async def close(self, conn: Any) -> None:
         conn.close()
+
+    dialect = "mysql"
+
+    def default_namespace(self, ctx: SourceContext) -> str:
+        cfg = ctx.config
+        assert isinstance(cfg, SqlConfig)  # noqa: S101
+        return cfg.database
+
+    async def execute_readonly(
+        self, conn: Any, sql: str, max_rows: int
+    ) -> tuple[list[tuple[str, str | None]], list[list[Any]]]:
+        async with conn.cursor() as cur:
+            await cur.execute("START TRANSACTION READ ONLY")
+            try:
+                await cur.execute(sql)
+                columns: list[tuple[str, str | None]] = [
+                    (str(d[0]), None) for d in (cur.description or [])
+                ]
+                rows = await cur.fetchmany(max_rows + 1)
+            finally:
+                await cur.execute("ROLLBACK")
+        return columns, [list(r) for r in rows]
+
+    def query_error_message(self, exc: BaseException) -> str:
+        if isinstance(exc, pymysql.err.MySQLError) and len(exc.args) >= 2:
+            if exc.args[0] == 3024:
+                return "The query took too long and was cancelled. Narrow it with filters."
+            return f"Database error: {exc.args[1]}"[:500]
+        if isinstance(exc, TimeoutError):
+            return "The query took too long and was cancelled."
+        return f"Query failed ({type(exc).__name__})."
 
     async def write_privileges(self, conn: Any) -> list[str]:
         async with conn.cursor() as cur:

@@ -84,16 +84,42 @@ class PostgresDriver(SqlDriver):
             database=cfg.database,
             ssl=_ssl_arg(cfg.sslmode),
             timeout=timeout,
-            command_timeout=timeout,
+            command_timeout=ctx.settings.query_timeout_seconds + 5,
             server_settings={
                 "application_name": "persyst",
                 "default_transaction_read_only": "on",
-                "statement_timeout": str(int(timeout * 1000)),
+                "statement_timeout": str(int(ctx.settings.query_timeout_seconds * 1000)),
             },
         )
 
     async def close(self, conn: Any) -> None:
         await conn.close(timeout=5)
+
+    dialect = "postgres"
+
+    def default_namespace(self, ctx: SourceContext) -> str:
+        return "public"
+
+    async def execute_readonly(
+        self, conn: Any, sql: str, max_rows: int
+    ) -> tuple[list[tuple[str, str | None]], list[list[Any]]]:
+        async with conn.transaction(readonly=True, isolation="repeatable_read"):
+            stmt = await conn.prepare(sql)
+            columns = [(attr.name, attr.type.name) for attr in stmt.get_attributes()]
+            records = await stmt.fetch()
+        return columns, [list(r.values()) for r in records[: max_rows + 1]]
+
+    def query_error_message(self, exc: BaseException) -> str:
+        if isinstance(exc, asyncpg.QueryCanceledError):
+            return (
+                "The query took too long and was cancelled. Narrow it with filters or aggregates."
+            )
+        if isinstance(exc, asyncpg.PostgresError):
+            message = exc.args[0] if exc.args else type(exc).__name__
+            return f"Database error: {message}"[:500]
+        if isinstance(exc, TimeoutError):
+            return "The query took too long and was cancelled."
+        return f"Query failed ({type(exc).__name__})."
 
     async def write_privileges(self, conn: Any) -> list[str]:
         role = await conn.fetchrow(

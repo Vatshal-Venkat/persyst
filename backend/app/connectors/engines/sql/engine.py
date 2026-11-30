@@ -1,11 +1,14 @@
-"""SQL engine: staged connection test and schema discovery across dialect drivers.
+"""SQL engine: staged connection test, schema discovery and read-only query execution.
 
-Query execution (with the sqlglot validator and read-only transactions) lands with chat in M2.
+Queries reaching run_query must already have passed guards.sql_validator; execution adds a
+READ ONLY transaction, a statement timeout and a row cap underneath that.
 """
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import time
 from typing import Any, ClassVar
 
 from app.connectors.engines.sql.drivers import MAX_OBJECTS, SqlDriver
@@ -19,6 +22,7 @@ from app.connectors.guards.network import (
     denied_networks,
     resolve_target,
 )
+from app.connectors.results import QueryResult, ResultColumn, to_jsonable
 from app.connectors.sdk import (
     ConnectorError,
     Engine,
@@ -155,3 +159,35 @@ class SqlEngine(Engine):
             ) from None
         finally:
             await driver.close(conn)
+
+    # ------------------------------------------------------------ querying
+
+    def dialect(self, ctx: SourceContext) -> str:
+        return self._driver(ctx).dialect
+
+    def default_namespace(self, ctx: SourceContext) -> str:
+        return self._driver(ctx).default_namespace(ctx)
+
+    async def run_query(self, ctx: SourceContext, sql: str, max_rows: int) -> QueryResult:
+        """Execute an already-validated SELECT. Raises ConnectorError with a safe message."""
+        driver = self._driver(ctx)
+        conn, _ = await self._connect(ctx)
+        started = time.perf_counter()
+        try:
+            columns, rows = await asyncio.wait_for(
+                driver.execute_readonly(conn, sql, max_rows),
+                timeout=ctx.settings.query_timeout_seconds + 5,
+            )
+        except Exception as exc:
+            raise ConnectorError(
+                ctx.scrub(driver.query_error_message(exc)), stage="query"
+            ) from None
+        finally:
+            with contextlib.suppress(Exception):  # closing a possibly broken connection
+                await driver.close(conn)
+        return QueryResult(
+            columns=[ResultColumn(name=name, type=type_) for name, type_ in columns],
+            rows=[[to_jsonable(v) for v in row] for row in rows[:max_rows]],
+            truncated=len(rows) > max_rows,
+            duration_ms=int((time.perf_counter() - started) * 1000),
+        )

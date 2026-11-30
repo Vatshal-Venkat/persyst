@@ -38,6 +38,23 @@ uv run ruff check . ; uv run ruff format --check . ; uv run mypy app
 - **Network guard:** every customer host is resolved and checked. Metadata, link-local and private ranges are blocked; private ranges are allowed only in dev via `PERSYST_CONNECTOR_ALLOW_PRIVATE_HOSTS`. Connections then go to the pinned IP.
 - **Customer I/O:** discovery sessions run `default_transaction_read_only=on` with a statement timeout. No customer call happens inside an open control-plane transaction.
 
+## Chat (M2)
+Set these in `.env` to enable chat (check OpenAI's model list for a current tool-calling model):
+```
+PERSYST_OPENAI_API_KEY=sk-...
+PERSYST_LLM_MODEL_PRIMARY=<model id>
+PERSYST_LLM_PRICE_INPUT_PER_MTOK=<usd>     # optional, for cost estimates
+PERSYST_LLM_PRICE_OUTPUT_PER_MTOK=<usd>
+```
+
+Flow:
+1. `POST /api/v1/conversations` to create a conversation.
+2. `POST /api/v1/conversations/{id}/messages {"text": "..."}` streams Server-Sent Events.
+3. `GET .../messages` returns the history with result previews.
+4. `GET /api/v1/tool-executions/{id}/rows` pages through results; `.../export.csv` downloads them.
+
+Every AI-written query is checked by `app/connectors/guards/sql_validator.py`, then run in a READ ONLY transaction with a timeout and row cap. Results are stored encrypted with the company's key.
+
 ## Layout
 `app/core` config, errors, logging (secret scrubbing), security, rate limits, email, team notifications ·
 `app/db` engine/session, roles, bootstrap · `app/tenancy` Tenant ID + tenant ·

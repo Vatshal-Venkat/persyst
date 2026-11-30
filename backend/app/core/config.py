@@ -61,6 +61,8 @@ class Settings(BaseSettings):
 
     # Connectors
     connector_timeout_seconds: float = 10.0
+    query_timeout_seconds: float = 15.0
+    query_max_rows: int = 1000
     # Only for local dev/tests: lets connectors reach private/loopback hosts. Link-local
     # (cloud metadata) and multicast are blocked regardless.
     connector_allow_private_hosts: bool = False
@@ -70,6 +72,23 @@ class Settings(BaseSettings):
     connector_denied_cidrs: list[str] = []
     # Static egress IPs customers must allowlist (shown in connector forms).
     egress_ips: list[str] = []
+
+    # LLM. Model IDs come from configuration only; check the provider's current model list.
+    llm_provider: Literal["openai", "disabled"] = "openai"
+    openai_api_key: SecretStr | None = None
+    openai_base_url: str | None = None  # e.g. an Azure OpenAI / compatible endpoint
+    llm_model_primary: str | None = None
+    llm_max_output_tokens: int = 1500
+    llm_request_timeout_seconds: float = 60.0
+    # USD per 1M tokens, for cost estimates on the usage page.
+    llm_price_input_per_mtok: float = 0.0
+    llm_price_output_per_mtok: float = 0.0
+
+    # Chat limits
+    chat_rate_limit_per_minute: int = 20
+    chat_max_tool_calls: int = 6
+    chat_max_llm_rounds: int = 8
+    chat_history_messages: int = 10
 
     @model_validator(mode="after")
     def _check(self) -> Settings:

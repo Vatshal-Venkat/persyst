@@ -17,6 +17,7 @@ from app.core.logging import RequestContextMiddleware, configure_logging
 from app.core.notify import TeamNotifier
 from app.core.ratelimit import InMemoryRateLimiter
 from app.db.session import Database
+from app.llm.factory import build_provider
 from app.sources.keyring import SecretBox
 
 API_PREFIX = "/api/v1"
@@ -53,6 +54,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.db = db
     app.state.platform_db = platform_db
     app.state.secret_box = SecretBox(build_key_provider(settings))
+    app.state.llm = build_provider(settings)
     app.state.limiter = InMemoryRateLimiter()
     app.state.email = build_email_sender(settings)
     app.state.notifier = TeamNotifier(settings, app.state.email)

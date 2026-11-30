@@ -1,6 +1,7 @@
 """Import every model so Base.metadata is complete (used by Alembic and tests)."""
 
 from app.audit.models import AuditEvent
+from app.chat.models import Conversation, LlmUsage, Message, ToolExecution
 from app.connector_requests.models import ConnectorRequest, ConnectorRequestGroup
 from app.db.base import Base
 from app.identity.models import AuthSession, Invitation, PasswordReset, User
@@ -21,9 +22,12 @@ __all__ = [
     "Base",
     "ConnectorRequest",
     "ConnectorRequestGroup",
+    "Conversation",
     "DataSource",
     "ExposureObject",
     "Invitation",
+    "LlmUsage",
+    "Message",
     "Notification",
     "PasswordReset",
     "PlatformAdmin",
@@ -31,5 +35,6 @@ __all__ = [
     "SourceAccess",
     "Tenant",
     "TenantKey",
+    "ToolExecution",
     "User",
 ]

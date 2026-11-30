@@ -32,7 +32,8 @@ PLATFORM_PW = "platform_test_pw"
 TABLES = (
     "tenants, users, invitations, auth_sessions, password_resets, audit_events, tenant_keys, "
     "data_sources, schema_snapshots, exposure_objects, source_access, connector_requests, "
-    "connector_request_groups, notifications, platform_admins"
+    "connector_request_groups, notifications, platform_admins, conversations, messages, "
+    "tool_executions, llm_usage"
 )
 STRONG_PASSWORD = "correct-horse-battery-staple"
 TEST_MASTER_KEY = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="  # bytes 0..31, tests only
@@ -159,6 +160,7 @@ async def clean_db(app: Any, owner_engine: AsyncEngine) -> None:
     app.state.limiter.reset()
     app.state.email.outbox.clear()
     app.state.secret_box.cache.clear()
+    app.state.llm = None  # tests install a ScriptedProvider when they need one
 
 
 # ---------------------------------------------------------------- a fake "customer" database

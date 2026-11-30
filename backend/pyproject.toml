@@ -20,6 +20,8 @@ dependencies = [
     "cryptography>=43",
     "pyyaml>=6.0.2",
     "aiomysql>=0.2",
+    "sqlglot>=25.0",
+    "openai>=1.50",
 ]
 
 [dependency-groups]

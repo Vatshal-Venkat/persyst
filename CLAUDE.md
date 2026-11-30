@@ -19,7 +19,14 @@ Notes for Claude (and humans) working in this repo. Keep this file short and cur
   - Connector requests with team notification and in-app notifications.
   - Platform console on its own DB role (`persyst_platform`).
   - 132 tests green. MySQL is only unit-tested because there's no MySQL server locally.
-- **Next:** M2 chat (agent loop, sqlglot validator, read-only execution, SSE). Query execution is not built yet.
+- **Backend M2 done (2026-11-30):** chat.
+  - SQL validator: `app/connectors/guards/sql_validator.py`, sqlglot-based, 44 tests.
+  - Read-only execution: `SqlEngine.run_query`, with a READ ONLY txn, statement timeout and row cap.
+  - Agent loop: `app/chat/agent.py`, with tools `<slug>__list_tables` / `__describe_table` / `__run_sql`, plus `set_interpretation` and `ask_clarifying_question`.
+  - SSE streaming, conversations, result rows encrypted at rest, paging and CSV export (formula-injection safe), usage/quota/rate limits.
+  - LLM behind `app/llm/base.LLMProvider`: OpenAI Chat Completions adapter, `ScriptedProvider` for tests.
+  - 197 tests green. Real-model chat not exercised yet (no API key on this machine).
+- **Next candidates:** M3 (REST engine + Jira/GitHub presets, MCP engine, Mongo, CSV upload), background worker (health checks, schema sync), nightly real-model eval set.
 - **Frontend: not started.** The owner wants the backend solid first.
 - Origin: `Multi-Tenant AI-Driven Data Access Platform.pdf` (ChatGPT-generated brief). Our docs refine and correct it (ARCHITECTURE.md §14).
 
@@ -85,6 +92,9 @@ Backend conventions learned in M0:
   - `persyst_platform`: the staff console; no tenant-table grants, only `persyst_platform_*` SECURITY DEFINER functions.
 - Tenant-free tables (`connector_request_groups`, `platform_admins`) are never granted to the app role.
 - Never call a customer system inside an open DB transaction: load and decrypt, `commit()`, do network I/O, then re-read with `populate_existing=True` and write.
+- Chat streams from its own DB session inside the generator; never use the request-scoped session in a StreamingResponse. Tool executions and usage are committed one at a time via `DbRecorder`.
+- SSE events: `message`, `notice`, `step{phase}`, `understood_as`, `delta`, `tool_started`, `tool_result`, `tool_error`, `clarify`, `done`, `error`. Step phases map to orb moods in FRONTEND_LOOK.md A2.
+- Chat needs `PERSYST_OPENAI_API_KEY` and `PERSYST_LLM_MODEL_PRIMARY`; without them the API answers 503 `llm_not_configured`.
 - New connector: write a preset YAML (startup validation fails fast on mistakes). New engine: implement `connectors.sdk.Engine` and register it in `connectors/engines/__init__.py`.
 - Login and lookup forms take plain strings for email. Only registration and invite fields use `EmailStr`, which rejects reserved TLDs like `.local`/`.test`.
 - `scripts/create_platform_admin.py` creates staff logins.
