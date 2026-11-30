@@ -78,6 +78,16 @@ The same rules apply everywhere: monochrome tokens only, 1px hairlines, 2px corn
 
 > **Colour rule consequence:** there is no red, green or amber anywhere, including status. Status is always shown with **orb fill states + words** (CONNECTED / DEGRADED / ERROR), which also helps accessibility. PRD §9 wireframes that imply coloured dots should be read this way.
 
+## A3b. Owner addition (2026-11-30): three.js, GSAP, Lenis
+
+| Library | Where | Notes |
+|---|---|---|
+| **three.js** | Thinking orbs | Metaball fragment shader: a core plus 6 droplets with a steep `(r/d)^4` falloff, so they stay separate and bridge only when touching (real mercury melt). Fill = `--orb`, re-read on theme change. Loaded lazily (own chunk). The Part B SVG goo-filter version is the fallback when WebGL is missing (and in tests). The physics (`orbs/moods.ts`) is shared by both renderers. |
+| **GSAP** | Choreography | Mood parameters glide between moods; hairlines draw themselves across on first view (`<Hairline>`); timeline bars grow; usage numbers count up. |
+| **Lenis** | Smooth scrolling | Main scroll areas (chat, Connect, platform). Chat glides to the newest answer. Disabled for reduced motion. |
+
+All three respect `prefers-reduced-motion` (static orbs, no tweens, native scroll).
+
 ## A4. Component inventory (beyond Part B's deliverables)
 `SchemaForm` (JSON Schema → fields), `Field` / `TextInput` / `SecretInput` / `TenantIdInput` / `Select` / `Checkbox`, `Stepper`, `Tabs`, `HairlineTable`, `SchemaTree`, `TestChecklist`, `CatalogGrid`, `Modal`, `Toast`, `Pill`, `IconButton`, `CopyPill`, `UsageBar`, `AccountMenu`, `SourcePicker`.
 

@@ -1,0 +1,24 @@
+.empty-state {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 48px 0 64px;
+}
+.empty-title {
+  margin-top: 18px;
+}
+.empty-state .page-subtitle {
+  margin-left: auto;
+  margin-right: auto;
+}
+.empty-chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 28px;
+  max-width: 620px;
+}

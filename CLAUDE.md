@@ -27,7 +27,11 @@ Notes for Claude (and humans) working in this repo. Keep this file short and cur
   - LLM behind `app/llm/base.LLMProvider`: OpenAI Chat Completions adapter, `ScriptedProvider` for tests.
   - 197 tests green. Real-model chat not exercised yet (no API key on this machine).
 - **Next candidates:** M3 (REST engine + Jira/GitHub presets, MCP engine, Mongo, CSV upload), background worker (health checks, schema sync), nightly real-model eval set.
-- **Frontend: not started.** The owner wants the backend solid first.
+- **Frontend built (2026-11-30):** `frontend/` Vite + React 19 SPA per FRONTEND_LOOK.md.
+  - Covers every flow: auth, chat (SSE), and Connect (catalog, wizard, source detail, requests, people, usage, audit), plus the platform console.
+  - three.js metaball orbs (lazy-loaded, SVG fallback), GSAP, Lenis.
+  - 28 Vitest tests. Verified in a real browser against the live API in demo mode.
+  - Uses npm, not pnpm (pnpm isn't installed).
 - Origin: `Multi-Tenant AI-Driven Data Access Platform.pdf` (ChatGPT-generated brief). Our docs refine and correct it (ARCHITECTURE.md §14).
 
 ## Doc map
@@ -80,6 +84,17 @@ From `backend/` (see backend/README.md):
 - `uv run alembic upgrade head`, then `uv run uvicorn app.main:create_app --factory --reload`.
 - `uv run pytest -q` (creates its own throwaway DB), `uv run ruff check .`, `uv run ruff format --check .`, `uv run mypy app`.
 - Python is pinned to 3.12 (pgserver has no 3.13 wheels).
+- `PERSYST_LLM_PROVIDER=demo` gives canned, clearly labelled answers that run the real query pipeline; it's refused in prod. Use it for UI work without a key.
+
+From `frontend/` (see frontend/README.md):
+- `npm run dev` (proxies `/api` to :8000), `npm test`, `npm run typecheck`, `npm run build`.
+- After API changes: `uv run python scripts/export_openapi.py` (backend), then `npm run gen:api`.
+
+Frontend conventions:
+- Colours only via tokens; status = orb fill + word.
+- No raw HTML from model text (`lib/markdown.tsx`).
+- `useAction.run()` resolves `undefined` on error, so check its return value, not `.error`, right after awaiting.
+- Lazy-load admin/staff pages but keep layouts eager, so the top bar never unmounts.
 
 Backend conventions learned in M0:
 - Services commit explicitly before returning.

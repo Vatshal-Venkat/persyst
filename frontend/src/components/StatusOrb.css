@@ -1,0 +1,47 @@
+.status-orb {
+  position: relative;
+  display: inline-block;
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1px solid var(--ink);
+}
+.status-orb-up {
+  background: var(--ink);
+  animation: status-breathe 3.2s var(--ease-in-out) infinite;
+}
+.status-orb-degraded {
+  /* Half-filled (the spec's one sanctioned 50/50 gradient). */
+  background: linear-gradient(90deg, var(--ink) 50%, transparent 50%);
+}
+.status-orb-down {
+  background: transparent;
+  border-color: var(--muted);
+}
+.status-orb-ripple {
+  position: absolute;
+  inset: -1px;
+  border-radius: 50%;
+  border: 1px solid var(--ink);
+  animation: status-ripple 3.2s var(--ease) infinite;
+}
+@keyframes status-breathe {
+  0%,
+  100% {
+    transform: scale(0.82);
+  }
+  50% {
+    transform: scale(1);
+  }
+}
+@keyframes status-ripple {
+  from {
+    transform: scale(1);
+    opacity: 0.6;
+  }
+  to {
+    transform: scale(3.2);
+    opacity: 0;
+  }
+}

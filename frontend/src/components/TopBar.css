@@ -1,0 +1,146 @@
+.topbar {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 24px;
+  border-bottom: var(--hairline);
+  background: var(--paper);
+  position: relative;
+  z-index: 30;
+}
+.topbar-left {
+  min-width: 0;
+}
+.wordmark {
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.42em;
+  border: 0;
+  white-space: nowrap;
+}
+.topbar-center {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.topbar-right {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.topbar-right > .status-orb {
+  margin-right: 6px;
+}
+
+@media (max-width: 720px) {
+  .topbar {
+    grid-template-columns: 1fr auto;
+    padding: 12px 16px;
+  }
+  .wordmark {
+    letter-spacing: 0.24em;
+  }
+  .topbar-center {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    flex-wrap: wrap;
+  }
+}
+
+/* Dropdown pill picker next to the mode toggle */
+.picker-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 12px;
+  border: var(--hairline-strong);
+  border-radius: var(--radius-pill);
+  font-size: 12.5px;
+  color: var(--muted);
+  transition:
+    border-color var(--t-fast) var(--ease),
+    color var(--t-fast) var(--ease);
+  max-width: 220px;
+}
+.picker-pill:hover,
+.picker-pill[aria-expanded="true"] {
+  border-color: var(--ink);
+  color: var(--ink);
+}
+.picker-pill span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Account / usage panels */
+.account-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.account-name {
+  font-size: 14px;
+}
+.account-tenant {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 6px;
+}
+.tenant-code {
+  font-family: var(--mono);
+  font-size: 14px;
+  letter-spacing: 0.12em;
+}
+.note-item {
+  display: block;
+  width: 100%;
+  padding: 8px 14px;
+  text-align: left;
+  transition: background-color var(--t-fast) var(--ease);
+}
+.note-item:hover {
+  background: var(--gray-1);
+}
+.note-item-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+.note-item-body {
+  font-size: 12px;
+  color: var(--muted);
+}
+.note-unread {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--ink);
+  flex: none;
+}
+
+.usage-bar {
+  height: 1px;
+  background: var(--line-strong);
+  margin: 10px 0 6px;
+  position: relative;
+}
+.usage-bar > span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--ink);
+  height: 1px;
+}
+.usage-big {
+  font-size: 28px;
+  font-weight: 300;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}

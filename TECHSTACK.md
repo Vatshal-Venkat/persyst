@@ -52,13 +52,16 @@ The look, feel and component rules are defined in **[FRONTEND_LOOK.md](FRONTEND_
 | Concern | Choice | Why |
 |---|---|---|
 | Build / framework | **Vite** + **React 19** + **TypeScript (strict)**, single-page app | Owner's spec; no SSR needed for an authenticated app |
-| Package manager | **pnpm** | Fast, strict |
+| Package manager | **npm** (pnpm isn't installed on the dev machine; switching later is trivial) | Lockfile committed |
 | Styling | **Plain CSS files + CSS variables** (`tokens.css`, `global.css`, `app.css`, component CSS beside each component) | Owner's spec: strict monochrome token system; no Tailwind, no component library |
 | Animation | **motion** (`motion/react`) | `layoutId` sliding pill, block rise-ins, disclosure height animation |
+| 3D / shaders | **three.js** (lazy-loaded) | Thinking orbs as a metaball shader (owner addition) |
+| Choreography | **GSAP** | Mood glides, hairline draw-ins, timeline bars, count-ups (owner addition) |
+| Smooth scroll | **Lenis** | Main scroll areas (owner addition) |
 | Fonts | **@fontsource-variable/inter**, **@fontsource-variable/jetbrains-mono** | Self-hosted, no external font requests |
 | Icons | Small in-house set of inline SVG icons (stroke = `currentColor`, 1px–1.5px) | Monochrome; avoids a dependency that brings its own visual style |
 | Routing | **React Router** | Multiple areas: auth pages, chat, connectors, usage, platform admin |
-| API client | **openapi-typescript** (types generated from FastAPI's OpenAPI) + a small hand-written `fetch` wrapper; **mock adapter** with fixture data until wired up | "Small typed API client + mock data" per spec, still type-safe end to end |
+| API client | **openapi-typescript** (types generated from FastAPI's OpenAPI) + a small hand-written `fetch` wrapper, wired to the real API (backend existed before the UI, so no mock layer); backend `PERSYST_LLM_PROVIDER=demo` covers UI work without an LLM key | Type-safe end to end |
 | Server state | Small custom hooks (`useResource`, `useMutation`) over the client | Keep deps minimal; add TanStack Query only if caching/invalidation pain appears |
 | Forms | Controlled components + a tiny validation helper; JSON-Schema → form renderer built in-house in the same design language | Connector wizard forms come from the backend `config_model` JSON Schema; no RJSF (it brings its own UI) |
 | Tables | In-house table component (sticky header, "Load more" paging; windowing only if needed) | Result tables up to 1,000 rows; spec's table look |

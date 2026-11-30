@@ -1,0 +1,169 @@
+.answer {
+  display: grid;
+  grid-template-columns: 11px 1fr;
+  gap: 18px;
+  padding: 26px 0;
+}
+.answer-orb-col {
+  padding-top: 7px;
+}
+.answer-orb {
+  display: block;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+}
+.answer-orb-filled {
+  background: var(--ink);
+}
+.answer-orb-hollow {
+  border: 1px solid var(--ink);
+}
+.answer-orb-error {
+  border: 1px dashed var(--muted);
+}
+.answer-body {
+  min-width: 0;
+}
+.answer-body > * + * {
+  margin-top: 12px;
+}
+
+/* While waiting, the medium orbs (120px) are centred on the 11px orb column:
+   column centre = -(18px gap + 11px) + 5.5px = -23.5px; minus half the width = -83.5px. */
+.answer-thinking {
+  margin-left: -84px;
+  width: 120px;
+}
+@media (max-width: 640px) {
+  .answer-thinking {
+    margin-left: -45px;
+  }
+}
+
+.answer-notice {
+  display: inline-block;
+  padding: 4px 10px;
+  border: var(--hairline);
+  border-radius: var(--radius);
+  font-size: 12px;
+  color: var(--muted);
+}
+.answer-understood {
+  font-size: 13px;
+  color: var(--gray-5);
+}
+.answer-understood .micro {
+  margin-right: 6px;
+}
+
+.answer-text {
+  font-size: 15.5px;
+  line-height: 1.7;
+}
+.answer-text > * + * {
+  margin-top: 0.75em;
+}
+.answer-text ul,
+.answer-text ol {
+  margin: 0;
+  padding-left: 1.3em;
+}
+.answer-text li + li {
+  margin-top: 0.25em;
+}
+.answer-text strong {
+  font-weight: 600;
+}
+.answer-text code {
+  font-size: 0.86em;
+  padding: 1px 5px;
+  border: var(--hairline);
+  border-radius: var(--radius);
+}
+.answer-text .md-table {
+  overflow-x: auto;
+}
+.answer-text table {
+  border-collapse: collapse;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.answer-text th,
+.answer-text td {
+  padding: 6px 14px 6px 0;
+  border-bottom: var(--hairline);
+  text-align: left;
+}
+.answer-text th {
+  font-size: 11px;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--muted);
+}
+
+/* Word-by-word reveal */
+.reveal .w {
+  display: inline-block;
+  animation: word-in 0.42s var(--ease) both;
+  animation-delay: min(calc(var(--i) * 22ms), 2.4s);
+}
+/* While streaming, words appear as they arrive (no accumulated delay). */
+.answer-streaming .reveal .w {
+  animation-delay: 0s;
+}
+@keyframes word-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+    filter: blur(3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+    filter: blur(0);
+  }
+}
+
+.mention-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 7px;
+  margin: 0 2px;
+  border: var(--hairline-strong);
+  border-radius: var(--radius-pill);
+  font-size: 11px;
+  color: var(--muted);
+  vertical-align: 1px;
+}
+.mention-pill:hover {
+  color: var(--gray-5);
+  border-bottom-color: var(--line-strong);
+}
+
+.answer-live-caption .micro::after {
+  content: "...";
+  animation: orbs-dot 1.2s infinite;
+}
+
+.answer-warning {
+  padding: 8px 12px;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius);
+  font-size: 13px;
+  color: var(--gray-5);
+}
+.answer-clarify {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.answer-meta {
+  font-size: 12px;
+  color: var(--muted);
+}
+.answer-meta-sep {
+  color: var(--gray-3);
+}

@@ -1,0 +1,43 @@
+.disclosure {
+  margin-top: 18px;
+}
+.disclosure-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 22px;
+  padding: 9px 0;
+  border-top: var(--hairline);
+  border-bottom: var(--hairline);
+}
+.disclosure-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--muted);
+  transition: color var(--t-fast) var(--ease);
+}
+.disclosure-btn:hover,
+.disclosure-btn[aria-expanded="true"] {
+  color: var(--ink);
+}
+.disclosure-label {
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-size: 11.5px;
+}
+.disclosure-count {
+  font-size: 12px;
+}
+.disclosure-chevron {
+  transition: transform var(--t) var(--ease);
+}
+.disclosure-chevron.is-open {
+  transform: rotate(180deg);
+}
+.disclosure-panel {
+  overflow: hidden;
+}
+.disclosure-panel-inner {
+  padding: 14px 0 4px;
+}

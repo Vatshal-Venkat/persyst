@@ -470,3 +470,34 @@ def test_scripted_provider_records_requests() -> None:
     provider = ScriptedProvider([Round(text="hi")])
     assert provider.requests == []
     assert isinstance(ChatMessage("user", "x"), ChatMessage)
+
+
+async def test_demo_provider_runs_the_real_pipeline(
+    app: Any, client: AsyncClient, customer_db: CustomerDb
+) -> None:
+    from app.llm.demo import DemoProvider
+
+    await setup_source(client, customer_db)
+    app.state.llm = DemoProvider(delay=0)
+    _, events = await ask(client, await new_conversation(client), "Anything at all")
+    assert of(events, "tool_result")[0]["rows"] == [[2]]  # a real validated, read-only query ran
+    text = "".join(d["text"] for d in of(events, "delta"))
+    assert "Demo mode" in text and "**2**" in text
+    assert of(events, "done")[0]["status"] == "complete"
+
+
+def test_demo_provider_is_refused_in_prod() -> None:
+    from pydantic import ValidationError
+
+    from app.core.config import Settings
+
+    with pytest.raises(ValidationError, match="demo LLM provider"):
+        Settings(
+            _env_file=None,  # type: ignore[call-arg]
+            env="prod",
+            database_url="postgresql+asyncpg://x/y",
+            jwt_secret="x" * 40,  # type: ignore[arg-type]
+            master_key="AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",  # type: ignore[arg-type]
+            email_backend="ses",
+            llm_provider="demo",
+        )

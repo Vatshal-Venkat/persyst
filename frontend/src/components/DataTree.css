@@ -1,0 +1,98 @@
+.tree > * + * {
+  margin-top: 16px;
+}
+.tree-toolbar .input {
+  max-width: 360px;
+}
+.tree-group {
+  border-top: var(--hairline);
+}
+.tree-group-head {
+  padding: 12px 0 8px;
+}
+.tree-row {
+  border-top: var(--hairline);
+}
+.tree-row-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 0 10px 24px;
+  min-width: 0;
+}
+.tree-name {
+  font-family: var(--mono);
+  font-size: 13.5px;
+}
+.tree-row:not(.is-exposed) .tree-name {
+  color: var(--muted);
+}
+.tree-meta {
+  font-size: 12px;
+  white-space: nowrap;
+}
+.tree-detail {
+  padding: 4px 0 16px 48px;
+}
+.tree-detail-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.tree-cols {
+  border-left: var(--hairline);
+  padding-left: 14px;
+}
+.tree-col {
+  display: grid;
+  /* Fixed tag column so every row (each is its own grid) lines up. */
+  grid-template-columns: minmax(150px, 1fr) 140px 48px minmax(140px, 1.4fr);
+  align-items: center;
+  gap: 10px;
+  padding: 5px 0;
+}
+.tree-col-name {
+  font-size: 13px;
+}
+.tree-col.is-hidden .tree-col-name {
+  text-decoration: line-through;
+  color: var(--muted);
+}
+.tree-col-type {
+  font-size: 11.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tree-col-desc {
+  height: 30px;
+  font-size: 12.5px;
+}
+.tree-footer {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-top: 16px;
+  border-top: var(--hairline);
+  font-size: 13px;
+  position: sticky;
+  bottom: 0;
+  background: var(--paper);
+  padding-bottom: 12px;
+}
+@media (max-width: 720px) {
+  .tree-detail {
+    padding-left: 8px;
+  }
+  .tree-detail-fields {
+    grid-template-columns: 1fr;
+  }
+  .tree-col {
+    grid-template-columns: 1fr auto;
+  }
+  .tree-col-type,
+  .tree-col-desc {
+    grid-column: 1 / -1;
+  }
+}

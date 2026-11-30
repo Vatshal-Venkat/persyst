@@ -74,7 +74,8 @@ class Settings(BaseSettings):
     egress_ips: list[str] = []
 
     # LLM. Model IDs come from configuration only; check the provider's current model list.
-    llm_provider: Literal["openai", "disabled"] = "openai"
+    # "demo" = canned, clearly-labelled answers for local UI work without an API key.
+    llm_provider: Literal["openai", "demo", "disabled"] = "openai"
     openai_api_key: SecretStr | None = None
     openai_base_url: str | None = None  # e.g. an Azure OpenAI / compatible endpoint
     llm_model_primary: str | None = None
@@ -101,6 +102,8 @@ class Settings(BaseSettings):
                 raise ValueError("PERSYST_EMAIL_BACKEND must be 'ses' in prod")
             if self.connector_allow_private_hosts or not self.connector_require_tls:
                 raise ValueError("Connector network/TLS relaxations are not allowed in prod")
+            if self.llm_provider == "demo":
+                raise ValueError("The demo LLM provider is not allowed in prod")
         return self
 
     @property

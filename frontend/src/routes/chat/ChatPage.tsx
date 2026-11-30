@@ -1,0 +1,64 @@
+import { useRef, useState } from "react";
+import { useParams } from "react-router";
+
+import { Composer } from "../../components/Composer";
+import { Conversation } from "../../components/Conversation";
+import { EmptyState } from "../../components/EmptyState";
+import { HistoryMenu } from "../../components/HistoryMenu";
+import { SourcePicker } from "../../components/SourcePicker";
+import { TopBar } from "../../components/TopBar";
+import { Loading } from "../../components/ui/ui";
+import { sources as sourcesApi } from "../../lib/api/endpoints";
+import { useAuth } from "../../lib/auth";
+import { SmoothScroll } from "../../lib/smoothScroll";
+import { useResource } from "../../lib/useResource";
+import { useChat } from "./useChat";
+
+const EXAMPLES = [
+  "How many orders did we have last month?",
+  "Who are our top 10 customers by revenue?",
+  "Show revenue by region this year",
+  "Which products sell best?",
+];
+
+export function ChatPage() {
+  const { conversationId } = useParams();
+  const { me } = useAuth();
+  const sources = useResource(() => sourcesApi.list(), []);
+  const [selected, setSelected] = useState<string[]>([]);
+  const { exchanges, send, stop, busy, loadingHistory } = useChat(conversationId);
+  const mainRef = useRef<HTMLElement>(null);
+
+  const ask = (text: string) => void send(text, selected);
+  const available = (sources.data ?? []).filter((s) => s.status === "connected");
+  const firstName = me?.user.full_name.split(" ")[0];
+
+  return (
+    <div className="shell">
+      <TopBar
+        mode="ask"
+        center={<SourcePicker sources={available} selected={selected} onChange={setSelected} />}
+        actions={<HistoryMenu currentId={conversationId} />}
+      />
+      <main className="shell-main" ref={mainRef}>
+        <SmoothScroll wrapper={mainRef}>
+          <div className="column" style={{ minHeight: "100%" }}>
+            {loadingHistory ? (
+              <Loading label="Loading conversation" />
+            ) : exchanges.length ? (
+              <Conversation exchanges={exchanges} onOption={ask} />
+            ) : (
+              <EmptyState
+                name={firstName}
+                examples={EXAMPLES}
+                hasSources={sources.loading || available.length > 0}
+                onExample={ask}
+              />
+            )}
+          </div>
+        </SmoothScroll>
+      </main>
+      <Composer onSend={ask} onStop={stop} busy={busy} />
+    </div>
+  );
+}

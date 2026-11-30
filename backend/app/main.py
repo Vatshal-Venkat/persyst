@@ -1,4 +1,4 @@
-"""App factory. Run with:  uv run uvicorn app.main:create_app --factory --reload"""
+"""App factory. Run with:  uv run uvicorn app.main:app --reload  (or app.main:create_app --factory)"""
 
 from __future__ import annotations
 
@@ -63,3 +63,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_middleware(RequestContextMiddleware)
     app.include_router(api_router, prefix=API_PREFIX)
     return app
+
+
+# Module-level `app` so `uvicorn app.main:app` works. It's created on first access (PEP 562),
+# not at import time, so importing this module has no side effects and tests that call
+# create_app() directly are unaffected.
+_default_app: FastAPI | None = None
+
+
+def __getattr__(name: str) -> FastAPI:
+    global _default_app
+    if name == "app":
+        if _default_app is None:
+            _default_app = create_app()
+        return _default_app
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
