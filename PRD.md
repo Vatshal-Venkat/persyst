@@ -121,7 +121,9 @@ A **preset** is a declarative catalog entry (YAML) on top of an engine: logo, au
 | | Google BigQuery | SQL | P0 |
 | | Amazon Redshift, ClickHouse, Databricks SQL | SQL | P1 |
 | **SaaS tools** | **Jira** (Cloud, API token) | REST preset | P0 |
-| | Confluence, GitHub, Slack, HubSpot, Salesforce, Notion, Google Sheets | REST presets (or vendor MCP) | P1 |
+| | **GitHub** (fine-grained read-only PAT; repos as exposure; tools: search issues/PRs, get issue/PR, list PRs, list commits, list workflow runs; engine injects `repo:` qualifiers so search stays within exposed repos) | REST preset | P0 |
+| | **Confluence** (API token), **Slack** (bot token; only channels the bot is invited to, and the admin picks channels), **HubSpot** (private app token), **Notion** (integration token; only pages shared with the integration) | REST presets, "beta" label | P0 (M4) |
+| | Salesforce (SOQL validator + connected app), Google Sheets | REST presets | P1 |
 | | Zendesk, ServiceNow, Linear, Asana, Freshdesk… | REST/MCP presets | P2 (on request) |
 | **Custom** | **Custom REST API** (OpenAPI import or manual endpoints) | REST | P0 |
 | | **Custom MCP server** (remote, Streamable HTTP) | MCP | P0 |
@@ -231,6 +233,9 @@ Connector Requests queue sorted by request count → set status → write the pr
 | Q-10 | CSV export of any result. | P0 |
 | Q-11 | Source picker in the composer: Auto / specific sources. | P0 |
 | Q-12 | Auto-charts for simple time series and category results. | P1 |
+| Q-15 | "UNDERSTOOD AS": the agent returns its rewritten interpretation of the question (`interpreted_question`), shown above the answer. | P0 |
+| Q-16 | Clarifying questions: the agent may answer with a question plus 2–5 option chips (`clarify` event); clicking one sends it as the next message. | P0 |
+| Q-17 | Per-answer timeline (step name + duration) for the Timeline panel; items (issues/PRs/pages) with title, URL and excerpt for the Documents panel. | P0 |
 | Q-13 | Thumbs up/down feedback. | P1 |
 | Q-14 | Saved questions. | P2 |
 
@@ -247,6 +252,8 @@ Connector Requests queue sorted by request count → set status → write the pr
 | G-8 | Audit export, retention settings. | P1 |
 
 ## 9. Connector UI — detailed spec
+
+> Visual treatment follows [FRONTEND_LOOK.md](FRONTEND_LOOK.md) (strict monochrome). The wireframes below show structure only: status is shown with orb fill states plus words, never colour.
 
 ### 9.1 Connectors list (`/connectors`)
 ```
@@ -336,9 +343,9 @@ List presets with status (`available`, `beta`, `coming_soon`, `hidden`). Presets
 | **M0 — Foundations** | Repo, CI, Docker Compose (incl. sample customer DBs + mock Jira/REST/MCP servers), registration with Tenant ID, login, users/invites, RLS, audit skeleton, platform console (tenants) | Two self-registered tenants; isolation suite green |
 | **M1 — Connector framework + Connector UI + SQL engine** | Engine/preset framework, secrets, SSRF guard, catalog UI, wizard, source detail, SQL engine with Postgres + MySQL, **request-a-connector + team notifications** | Admin connects Postgres in < 15 min; a request reaches Slack |
 | **M2 — Chat** | Agent loop, validators, SSE, result tables + query view, multi-tool turns, conversations, usage, quotas | Eval ≥ 85% on demo DB; red-team suite 100% blocked |
-| **M3 — Universal connectors** | REST engine + Custom REST (OpenAPI import, manual builder), **Jira preset**, MCP engine + Custom MCP, MongoDB, CSV/Excel | Jira questions answered; a custom OpenAPI and a custom MCP server are connected and queried |
-| **M4 — More SQL + hardening** | SQL Server, Snowflake, BigQuery, "Other SQL"; security review, load test, monitoring, backups, eval sets | Success metrics instrumented; internal pilot tenants live |
-| **M5 — Post-MVP (P1)** | OAuth connect buttons, SaaS presets (Confluence, GitHub, Slack, HubSpot, Salesforce, Notion, Sheets), GraphQL, Oracle/Redshift/ClickHouse/Databricks, SSH tunnel, MFA, email verification, join requests, charts, feedback | Driven by request queue |
+| **M3 — Universal connectors** | REST engine + Custom REST (OpenAPI import, manual builder), **Jira + GitHub presets**, MCP engine + Custom MCP, MongoDB, CSV/Excel | Jira questions answered; a custom OpenAPI and a custom MCP server are connected and queried |
+| **M4 — More SQL + SaaS betas + hardening** | SQL Server, Snowflake, BigQuery, "Other SQL"; Confluence, Slack, HubSpot, Notion beta presets; security review, load test, monitoring, backups, eval sets | Success metrics instrumented; internal pilot tenants live |
+| **M5 — Post-MVP (P1)** | OAuth connect buttons, SaaS presets (Salesforce, Google Sheets, more on request), GraphQL, Oracle/Redshift/ClickHouse/Databricks, SSH tunnel, MFA, email verification, join requests, charts, feedback | Driven by request queue |
 | **Later** | On-prem agent, RAG, SSO, write actions with human approval, billing | — |
 
 ## 13. Risks & mitigations

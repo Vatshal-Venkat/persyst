@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Draft v0.1 — pre-build. Pin exact versions when scaffolding. |
+| **Status** | Draft v0.2 — pre-build. Pin exact versions when scaffolding. |
 | **Date** | 2026-11-30 |
 | **Related** | [ARCHITECTURE.md](ARCHITECTURE.md) · [PRD.md](PRD.md) · [CLAUDE.md](CLAUDE.md) |
 
@@ -21,10 +21,16 @@ Guiding rule: **boring, well-documented, widely used.** Each choice below has on
 | ORM (control plane) | **SQLAlchemy 2.x (async)** + **asyncpg** | Typed ORM; same library is also used for customer SQL sources |
 | Migrations | **Alembic** | Standard with SQLAlchemy; RLS policies live in migrations |
 | SQL parsing / validation | **sqlglot** | Multi-dialect AST (Postgres, MySQL, T-SQL, DuckDB): allowlists, LIMIT injection, re-rendering |
-| Customer DB drivers | **asyncpg** (Postgres), **asyncmy** or **aiomysql** (MySQL), **PyMongo async API** (MongoDB), **aioodbc/pyodbc** (MSSQL, P1) | Native async drivers behind SQLAlchemy where possible. Motor is being superseded by PyMongo's async API |
+| Customer DB drivers (SQL engine profiles) | **asyncpg** (Postgres family), **asyncmy** (MySQL/MariaDB), **aioodbc** + MS ODBC Driver 18 (SQL Server), **snowflake-connector-python**, **google-cloud-bigquery**; P1: **oracledb** (thin mode), **redshift_connector**, **clickhouse-connect**, **databricks-sql-connector** | Official/most-used driver per system. Sync-only drivers run in a bounded threadpool |
+| Document engine | **PyMongo async API** (MongoDB) | Motor is being superseded by PyMongo's async API |
+| REST engine | **httpx** + **openapi-spec-validator** / **prance** (OpenAPI parse + `$ref` resolve) + **jsonschema** (param validation) + **jsonpath-ng** (result mapping) | Generic HTTP tools from presets, OpenAPI imports or manual definitions |
+| Presets | **YAML** (ruamel.yaml / PyYAML safe_load) validated against a JSON Schema at startup and in CI | New SaaS tools without new code |
+| OAuth (P1) | **Authlib** | Auth-code + refresh flows for Atlassian, Google, Slack, GitHub, HubSpot, Salesforce, MCP OAuth |
+| SSH tunnel (P1) | **asyncssh** | Bastion transport for private DBs |
+| Notifications | **SES** (boto3) for email; Slack **incoming webhook** via httpx | Connector requests, registrations, quota alerts |
 | File querying | **DuckDB** + **pyarrow** / **openpyxl** (XLSX → Parquet) | In-process SQL over tenant files, no extra infra |
 | HTTP client | **httpx** | Async; custom transport for SSRF IP pinning |
-| MCP client (P1) | Official **`mcp` Python SDK** | Streamable HTTP client, `tools/list` / `tools/call` |
+| MCP client (**P0**) | Official **`mcp` Python SDK** | Streamable HTTP client, `initialize` / `tools/list` / `tools/call`; remote servers only (no stdio in MVP) |
 | LLM | **`openai` Python SDK** behind our `LLMProvider` interface | Default provider per brief; adapter allows swapping |
 | Token counting | **tiktoken** (estimates) + provider-reported usage (source of truth) | Pre-flight budgeting vs. billing accuracy |
 | Background jobs | **arq** (Redis) | Async-native, small, fits FastAPI. (Celery if we ever need complex routing.) |
@@ -41,23 +47,30 @@ Guiding rule: **boring, well-documented, widely used.** Each choice below has on
 
 | Concern | Choice | Why |
 |---|---|---|
-| Framework | **Next.js (App Router)** + **React** + **TypeScript (strict)** | Brief's choice; good DX; SSR for the shell, client components for chat |
-| Package manager | **pnpm** | Fast, strict |
-| Styling / components | **Tailwind CSS** + **shadcn/ui** (Radix primitives) | Accessible primitives, owned code, fast to build admin UIs |
-| Icons | **lucide-react** | Pairs with shadcn |
-| Server state | **TanStack Query** | Caching, retries, invalidation for CRUD screens |
-| API types | **openapi-typescript** + **openapi-fetch**, generated from FastAPI's OpenAPI | End-to-end type safety without hand-written clients |
-| Forms | **react-hook-form** + **zod** | Standard combo |
-| Dynamic connector forms | **@rjsf/core** (react-jsonschema-form) with a custom shadcn theme, **or** a thin in-house JSON-Schema → shadcn renderer | Forms come from backend `config_model` JSON Schema. Start in-house if the schemas stay simple (likely); RJSF if they grow |
-| Tables | **TanStack Table** (+ virtualization via **TanStack Virtual**) | Result grids up to 1,000 rows, schema-tree lists |
-| Charts (P1) | **Recharts** | Simple bar/line auto-charts |
-| Streaming | Native `fetch` + `ReadableStream` SSE parser (or **@microsoft/fetch-event-source**) | POST + SSE with cookies |
-| Markdown in answers | **react-markdown** + **remark-gfm** (no raw HTML) | Safe rendering of LLM text |
-| SQL display | **shiki** (read-only highlight) | Lightweight; no editor needed in MVP |
-| Lint / format | **ESLint** + **Prettier** (or **Biome**) | Pick one at scaffold time; Biome if we want a single fast tool |
-| Tests | **Vitest** + **Testing Library**; **Playwright** for E2E | Standard |
+The look, feel and component rules are defined in **[FRONTEND_LOOK.md](FRONTEND_LOOK.md)** (owner's spec). This table follows it: **no UI library, no Tailwind, plain CSS with design tokens.**
 
-Auth in the frontend: no NextAuth. The Next.js app calls the FastAPI API with cookies (same parent domain, e.g. `app.persyst.io` + `api.persyst.io`, or a Next.js rewrite proxy `/api/* → api`). Middleware only checks for the presence of a session cookie for redirects. Real authz is always in the API.
+| Concern | Choice | Why |
+|---|---|---|
+| Build / framework | **Vite** + **React 19** + **TypeScript (strict)**, single-page app | Owner's spec; no SSR needed for an authenticated app |
+| Package manager | **pnpm** | Fast, strict |
+| Styling | **Plain CSS files + CSS variables** (`tokens.css`, `global.css`, `app.css`, component CSS beside each component) | Owner's spec: strict monochrome token system; no Tailwind, no component library |
+| Animation | **motion** (`motion/react`) | `layoutId` sliding pill, block rise-ins, disclosure height animation |
+| Fonts | **@fontsource-variable/inter**, **@fontsource-variable/jetbrains-mono** | Self-hosted, no external font requests |
+| Icons | Small in-house set of inline SVG icons (stroke = `currentColor`, 1px–1.5px) | Monochrome; avoids a dependency that brings its own visual style |
+| Routing | **React Router** | Multiple areas: auth pages, chat, connectors, usage, platform admin |
+| API client | **openapi-typescript** (types generated from FastAPI's OpenAPI) + a small hand-written `fetch` wrapper; **mock adapter** with fixture data until wired up | "Small typed API client + mock data" per spec, still type-safe end to end |
+| Server state | Small custom hooks (`useResource`, `useMutation`) over the client | Keep deps minimal; add TanStack Query only if caching/invalidation pain appears |
+| Forms | Controlled components + a tiny validation helper; JSON-Schema → form renderer built in-house in the same design language | Connector wizard forms come from the backend `config_model` JSON Schema; no RJSF (it brings its own UI) |
+| Tables | In-house table component (sticky header, "Load more" paging; windowing only if needed) | Result tables up to 1,000 rows; spec's table look |
+| Markdown in answers | In-house `lib/markdown.tsx`: tiny subset (paragraphs, lists, pipe tables, **bold**, `code`) rendered as React elements, **never raw HTML** | Owner's spec; also safe against injected HTML in LLM output |
+| Thinking orbs | SVG + `requestAnimationFrame` physics loop + goo filter (`ThinkingOrbs`, `moods.ts`) | Signature element; no library |
+| Streaming | Native `fetch` + `ReadableStream` SSE parser | POST + SSE with cookies |
+| Charts (P1) | Hand-rolled monochrome SVG bar/line (or Recharts restyled to tokens only) | Must stay inside the monochrome token palette |
+| Code display | Plain mono `<pre>` in a hairline box (no colour syntax highlighting; the palette is monochrome) | Spec |
+| Lint / format | **ESLint** + **Prettier** (or **Biome**) | Pick at scaffold time |
+| Tests | **Vitest** + **Testing Library** (markdown, answer card, toggle, wizard form renderer); **Playwright** for E2E | Spec + our E2E needs |
+
+Auth in the frontend: the SPA and API are served **same-origin** (CloudFront: `/*` → S3 static build, `/api/*` → ALB → FastAPI), so cookies are first-party and no CORS is needed. The SPA only checks `GET /api/v1/me` to decide between redirecting to login and showing the app. Real authz is always in the API. `localStorage` holds only UI conveniences (theme, remembered Tenant ID), wrapped in try/catch.
 
 ## Data & infrastructure
 
@@ -68,7 +81,8 @@ Auth in the frontend: no NextAuth. The Next.js app calls the FastAPI API with co
 | Object storage | **S3** (SSE-KMS); **MinIO** locally | Tenant file uploads |
 | Secrets/keys | **AWS KMS** (tenant DEK wrapping), **AWS Secrets Manager** (platform secrets) | Managed, auditable |
 | Containers | **Docker** (multi-stage, non-root, distroless/slim) | |
-| Local dev | **Docker Compose**: control-plane Postgres, Redis, MinIO, plus **sample customer DBs** (Postgres, MySQL, Mongo) seeded with demo data | Lets us demo multi-tenant end-to-end locally |
+| Local dev | **Docker Compose**: control-plane Postgres, Redis, MinIO, plus **sample customer systems** (Postgres, MySQL, SQL Server, Mongo with seed data; **WireMock** mock Jira from recorded fixtures; a sample OpenAPI service; a sample MCP server built with the `mcp` SDK) | Lets us demo multi-tenant, multi-connector flows locally without real accounts |
+| Region | **AWS us-east-1** | Lowest latency to OpenAI, widest service availability, lowest cost |
 | Hosting | **AWS ECS Fargate** (web, api, worker) behind **ALB**; **NAT Gateway + Elastic IP** for stable egress | Simple ops; stable IPs for customer allowlisting |
 | IaC | **Terraform** | |
 | CI/CD | **GitHub Actions**: lint → typecheck → unit → integration (testcontainers) → build images → deploy staging → manual promote to prod | |
@@ -103,14 +117,21 @@ persyst/
 ├── CLAUDE.md  PRD.md  ARCHITECTURE.md  TECHSTACK.md
 ├── backend/
 │   ├── pyproject.toml  uv.lock  alembic.ini
-│   ├── app/            (modules per ARCHITECTURE.md §3)
+│   ├── app/            (modules per ARCHITECTURE.md §3; presets in app/connectors/presets/*.yaml)
 │   └── tests/          unit/ integration/ conformance/ isolation/ redteam/ evals/
 ├── frontend/
 │   ├── package.json  pnpm-lock.yaml
-│   └── src/app/        (auth)/ (app)/chat (app)/connectors (app)/settings (platform)/admin
-│       src/components/ src/lib/api (generated client)
+│   ├── vite.config.ts  index.html
+│   └── src/
+│       styles/         tokens.css global.css app.css
+│       routes/         auth/ (register, login, forgot, accept-invite) chat/ connectors/ usage/ settings/ platform/
+│       components/     TopBar RolePill StatusOrb ThinkingOrbs(+moods.ts) EmptyState Conversation AnswerCard
+│                       Disclosure details/(Table Code Documents Timeline) Composer ThemeToggle HistoryMenu
+│                       SchemaForm Stepper HairlineTable …   (each with its own .css beside it)
+│       lib/            api/ (generated types + fetch client + mocks/) markdown.tsx sse.ts
+│       icons/          inline SVG icons
 ├── infra/
-│   ├── docker-compose.yml   seed/ (sample customer DBs)
+│   ├── docker-compose.yml   seed/ (sample customer DBs, mock Jira fixtures, sample OpenAPI + MCP servers)
 │   └── terraform/
 └── .github/workflows/
 ```

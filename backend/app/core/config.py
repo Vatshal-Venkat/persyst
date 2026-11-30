@@ -1,0 +1,71 @@
+"""Application settings, loaded from environment variables prefixed with PERSYST_."""
+
+from __future__ import annotations
+
+from functools import lru_cache
+from typing import Literal
+
+from pydantic import SecretStr, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_prefix="PERSYST_", extra="ignore")
+
+    env: Literal["dev", "test", "staging", "prod"] = "dev"
+
+    # Database: the app role is subject to row-level security; the owner role runs migrations.
+    database_url: str
+    database_migration_url: str | None = None
+
+    # Auth
+    jwt_secret: SecretStr
+    access_token_ttl_seconds: int = 15 * 60
+    refresh_token_ttl_seconds: int = 14 * 24 * 3600
+    invite_ttl_seconds: int = 72 * 3600
+    password_reset_ttl_seconds: int = 3600
+    cookie_secure: bool = True
+    cookie_domain: str | None = None
+
+    # Abuse limits (in-memory per process for now; move to Redis before running >1 API task)
+    login_max_failures: int = 5
+    login_failure_window_seconds: int = 15 * 60
+    login_ip_limit_per_minute: int = 30
+    signup_ip_limit_per_hour: int = 10
+    recovery_ip_limit_per_hour: int = 10
+
+    # Signup
+    signup_mode: Literal["open", "invite_code"] = "open"
+    signup_invite_codes: list[str] = []
+
+    # Product
+    public_app_url: str = "http://localhost:5173"
+    default_monthly_token_quota: int = 2_000_000
+
+    # Email & team notifications
+    email_backend: Literal["console", "memory", "ses"] = "console"
+    email_from: str = "Persyst <no-reply@persyst.local>"
+    notify_slack_webhook_url: SecretStr | None = None
+    platform_team_email: str | None = None
+
+    log_json: bool = False
+
+    @model_validator(mode="after")
+    def _check(self) -> Settings:
+        if len(self.jwt_secret.get_secret_value()) < 32:
+            raise ValueError("PERSYST_JWT_SECRET must be at least 32 characters")
+        if self.env == "prod":
+            if not self.cookie_secure:
+                raise ValueError("PERSYST_COOKIE_SECURE must be true in prod")
+            if self.email_backend != "ses":
+                raise ValueError("PERSYST_EMAIL_BACKEND must be 'ses' in prod")
+        return self
+
+    @property
+    def is_dev(self) -> bool:
+        return self.env in ("dev", "test")
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
