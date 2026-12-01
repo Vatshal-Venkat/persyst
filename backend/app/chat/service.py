@@ -20,11 +20,26 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.chat.agent import Agent, Outcome
 from app.chat.models import Conversation, LlmUsage, Message, ToolExecution
 from app.chat.prompts import PROMPT_VERSION, system_prompt
-from app.chat.tools import ExposedObject, SourceTools, Toolset, VisibleColumn, slugify
+from app.chat.tools import (
+    AnySource,
+    ApiSourceTools,
+    ExposedObject,
+    SourceTools,
+    Toolset,
+    VisibleColumn,
+    slugify,
+)
+from app.connectors import catalog
 from app.connectors.engines import get_engine
-from app.connectors.engines.sql.engine import SqlEngine
 from app.connectors.results import QueryResult
-from app.connectors.sdk import SchemaSnapshot, SourceContext
+from app.connectors.sdk import (
+    ExposedColumn,
+    ExposedItem,
+    SchemaSnapshot,
+    SourceContext,
+    SqlQueryEngine,
+    ToolEngine,
+)
 from app.core.config import Settings
 from app.core.errors import AppError, not_found
 from app.db.base import utcnow
@@ -123,8 +138,8 @@ async def build_toolset(
     taken: set[str] = set()
     for source in sources:
         engine = get_engine(source.engine)
-        if not isinstance(engine, SqlEngine) or source.secret_enc is None:
-            continue  # other engines get tools when they ship
+        if not isinstance(engine, (SqlQueryEngine, ToolEngine)) or source.secret_enc is None:
+            continue
         exposures = list(
             await db.scalars(
                 select(ExposureObject).where(
@@ -144,10 +159,15 @@ async def build_toolset(
             continue
         snapshot = SchemaSnapshot.model_validate(latest.snapshot).by_path()
         objects: dict[str, ExposedObject] = {}
+        items: list[ExposedItem] = []
         for exp in exposures:
             obj = snapshot.get(exp.path)
             if obj is None:
-                continue  # exposed table disappeared; it simply isn't offered
+                continue  # exposed object disappeared; it simply isn't offered
+            if obj.drift_gated and exp.fingerprint != obj.fingerprint():
+                continue  # changed since the admin enabled it: needs review first
+            if obj.requires_confirmation and exp.confirmed_at is None:
+                continue
             settings_by_col = {c["name"]: c for c in exp.columns}
             visible = tuple(
                 VisibleColumn(
@@ -166,6 +186,21 @@ async def build_toolset(
                 columns=visible,
                 row_estimate=obj.row_estimate,
             )
+            items.append(
+                ExposedItem(
+                    path=exp.path,
+                    kind=obj.kind,
+                    name=obj.name,
+                    description=exp.description or obj.description,
+                    synonyms=tuple(exp.synonyms),
+                    columns=tuple(
+                        ExposedColumn(name=c.name, type=c.type, description=c.description)
+                        for c in visible
+                    ),
+                    row_estimate=obj.row_estimate,
+                    meta=obj.meta,
+                )
+            )
         if not objects:
             continue
         secret = await box.decrypt(
@@ -178,7 +213,24 @@ async def build_toolset(
             secret=engine.secret_model.model_validate(secret),
             settings=settings,
             profile=source.profile,
+            preset=catalog.presets().get(source.preset_id),
         )
+        if isinstance(engine, ToolEngine):
+            specs = {spec.action: spec for spec in engine.build_tools(ctx, items)}
+            if not specs:
+                continue
+            slug = slugify(source.name, taken)
+            toolset.sources[slug] = ApiSourceTools(
+                source_id=source.id,
+                name=source.name,
+                slug=slug,
+                engine=engine,
+                ctx=ctx,
+                exposed=items,
+                specs=specs,
+                max_rows=settings.query_max_rows,
+            )
+            continue
         slug = slugify(source.name, taken)
         toolset.sources[slug] = SourceTools(
             source_id=source.id,
@@ -263,7 +315,7 @@ class DbRecorder:
         self,
         *,
         execution_id: uuid.UUID,
-        source: SourceTools,
+        source: AnySource,
         tool_name: str,
         status: str,
         original_query: str,
@@ -340,6 +392,7 @@ class PreparedTurn:
     toolset: Toolset
     history: list[ChatMessage]
     notices: list[str]
+    no_tools_answer: str = NO_SOURCES_ANSWER
 
 
 async def prepare_turn(
@@ -380,6 +433,14 @@ async def prepare_turn(
 
     sources = await accessible_sources(db, principal, source_ids)
     toolset = await build_toolset(db, sources, box=svc.box, settings=settings)
+    no_tools_answer = NO_SOURCES_ANSWER
+    if sources and not toolset.sources and principal.is_admin:
+        names = ", ".join(s.name for s in sources[:5])
+        no_tools_answer = (
+            f"{names} {'is' if len(sources) == 1 else 'are'} connected, but nothing in "
+            f"{'it' if len(sources) == 1 else 'them'} is enabled for the AI yet. Open Connect, "
+            "pick the source and use Choose data to select what Persyst may use."
+        )
 
     now = utcnow()
     history = await load_history(db, conv.id, now, settings.chat_history_messages)
@@ -418,6 +479,7 @@ async def prepare_turn(
         toolset=toolset,
         history=history,
         notices=notices,
+        no_tools_answer=no_tools_answer,
     )
 
 
@@ -477,8 +539,8 @@ async def stream_turn(
             yield sse("notice", {"text": notice})
 
         if not turn.toolset.sources:
-            outcome.content = NO_SOURCES_ANSWER
-            yield sse("delta", {"text": NO_SOURCES_ANSWER})
+            outcome.content = turn.no_tools_answer
+            yield sse("delta", {"text": turn.no_tools_answer})
             await _finalize(db, turn, outcome, "refused", 0, None)
             yield sse(
                 "done",

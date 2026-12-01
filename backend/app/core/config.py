@@ -72,6 +72,14 @@ class Settings(BaseSettings):
     connector_denied_cidrs: list[str] = []
     # Static egress IPs customers must allowlist (shown in connector forms).
     egress_ips: list[str] = []
+    # HTTP-based engines (REST, MCP): hard cap on one response body, and per-call timeout.
+    http_max_response_bytes: int = 5 * 1024 * 1024
+    http_timeout_seconds: float = 20.0
+    # Only for local dev/tests: allow plain http:// customer URLs (REST/MCP).
+    connector_allow_http: bool = False
+    # Files engine (CSV/Excel). Local directory for now; S3 later (keyed by tenant_id).
+    files_storage_dir: str = "./.data/files"
+    files_max_upload_mb: int = 50
 
     # LLM. Model IDs come from configuration only; check the provider's current model list.
     # "demo" = canned, clearly-labelled answers for local UI work without an API key.
@@ -79,7 +87,13 @@ class Settings(BaseSettings):
     openai_api_key: SecretStr | None = None
     openai_base_url: str | None = None  # e.g. an Azure OpenAI / compatible endpoint
     llm_model_primary: str | None = None
-    llm_max_output_tokens: int = 1500
+    # "responses" is required for tool calling on current OpenAI models (GPT-6.x);
+    # "chat_completions" stays for OpenAI-compatible endpoints that lack /responses.
+    openai_api_style: Literal["responses", "chat_completions"] = "responses"
+    # Reasoning effort for reasoning models (None = provider default).
+    llm_reasoning_effort: Literal["low", "medium", "high", "xhigh", "max"] | None = "medium"
+    # Includes reasoning tokens on reasoning models, so leave headroom above the visible answer.
+    llm_max_output_tokens: int = 8000
     llm_request_timeout_seconds: float = 60.0
     # USD per 1M tokens, for cost estimates on the usage page.
     llm_price_input_per_mtok: float = 0.0
@@ -100,7 +114,11 @@ class Settings(BaseSettings):
                 raise ValueError("PERSYST_COOKIE_SECURE must be true in prod")
             if self.email_backend != "ses":
                 raise ValueError("PERSYST_EMAIL_BACKEND must be 'ses' in prod")
-            if self.connector_allow_private_hosts or not self.connector_require_tls:
+            if (
+                self.connector_allow_private_hosts
+                or not self.connector_require_tls
+                or self.connector_allow_http
+            ):
                 raise ValueError("Connector network/TLS relaxations are not allowed in prod")
             if self.llm_provider == "demo":
                 raise ValueError("The demo LLM provider is not allowed in prod")

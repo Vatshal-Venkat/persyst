@@ -25,9 +25,9 @@ from app.connectors.guards.network import (
 from app.connectors.results import QueryResult, ResultColumn, to_jsonable
 from app.connectors.sdk import (
     ConnectorError,
-    Engine,
     SchemaSnapshot,
     SourceContext,
+    SqlQueryEngine,
     StageRecorder,
     TestReport,
 )
@@ -45,7 +45,7 @@ _ORDER = [key for key, _ in STAGES]
 UNENCRYPTED = "This connection is not encrypted (allowed in development only)."
 
 
-class SqlEngine(Engine):
+class SqlEngine(SqlQueryEngine):
     key = "sql"
     config_model = SqlConfig
     secret_model = SqlSecret

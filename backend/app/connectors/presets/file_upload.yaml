@@ -1,0 +1,12 @@
+id: file-upload
+name: CSV / Excel upload
+category: files
+engine: files
+order: 61
+description: Upload CSV or Excel files and ask questions about them.
+keywords: [csv, tsv, xlsx, excel, spreadsheet, upload]
+help: |
+  Create the source, then upload .csv, .tsv or .xlsx files (up to the size limit shown).
+  Each CSV becomes one table; each non-empty sheet of a workbook becomes its own table.
+  The first row must hold the column names. Column types are detected automatically.
+  To replace a file, delete its table and upload the new version.

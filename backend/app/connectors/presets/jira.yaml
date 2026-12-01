@@ -1,0 +1,110 @@
+# Jira Cloud REST API v3. Endpoints checked against developer.atlassian.com (2026-12):
+# the legacy /rest/api/3/search was removed; /rest/api/3/search/jql pages with nextPageToken.
+id: jira
+name: Jira
+category: saas
+engine: rest
+order: 50
+description: Ask about issues in your Jira Cloud projects.
+docs_url: https://support.atlassian.com/atlassian-account/docs/manage-api-tokens-for-your-atlassian-account/
+keywords: [atlassian, issues, tickets, jql]
+defaults: {auth_type: basic}
+hidden_fields: [auth_type, api_key_name, headers, test_path, openapi_url, openapi_spec, endpoints, token, api_key]
+field_labels: {base_url: Site URL, username: Account email, password: API token}
+required_fields: [username, password]
+help: |
+  Create an API token at id.atlassian.com → Security → API tokens, ideally for a user that can
+  only browse the projects you want to expose. Persyst only reads (searches and views issues).
+  Site URL looks like https://your-company.atlassian.net.
+spec:
+  base_url_pattern: '^https://[a-z0-9][a-z0-9-]{0,62}\.atlassian\.net$'
+  base_url_hint: Use your Jira Cloud site URL, e.g. https://your-company.atlassian.net.
+  test:
+    request: {path: /rest/api/3/myself}
+  discovery:
+    label: project
+    request:
+      path: /rest/api/3/project/search
+      query: {expand: description, orderBy: key}
+    items: $.values
+    id_field: key
+    name_field: name
+    description_field: description
+    id_pattern: '^[A-Z][A-Z0-9_]{0,49}$'
+    pagination: {type: offset, start_param: startAt, size_param: maxResults, size: 50, last_field: isLast}
+    max_items: 500
+  tools:
+    - name: search_issues
+      description: >-
+        Search Jira issues with JQL, e.g. `status = "In Progress" AND assignee = currentUser()
+        ORDER BY updated DESC`. Results are automatically limited to the exposed projects, so
+        don't filter on other projects. Returns key, summary, status, type, priority, people
+        and dates.
+      request:
+        path: /rest/api/3/search/jql
+        query:
+          jql: '{jql}'
+          fields: summary,status,issuetype,priority,assignee,reporter,created,updated,resolutiondate,duedate,labels,project
+      params:
+        type: object
+        properties:
+          jql:
+            type: string
+            maxLength: 2000
+            default: ORDER BY updated DESC
+            description: JQL query; may end with ORDER BY. Project filters are added for you.
+        additionalProperties: false
+      scope: [{type: jql, param: jql}]
+      pagination:
+        type: next_token
+        token_param: nextPageToken
+        token_field: nextPageToken
+        size_param: maxResults
+        size: 100
+        last_field: isLast
+      result:
+        items: $.issues
+        columns:
+          - {name: key, path: key}
+          - {name: summary, path: fields.summary}
+          - {name: status, path: fields.status.name}
+          - {name: type, path: fields.issuetype.name}
+          - {name: priority, path: fields.priority.name}
+          - {name: assignee, path: fields.assignee.displayName}
+          - {name: reporter, path: fields.reporter.displayName}
+          - {name: created, path: fields.created}
+          - {name: updated, path: fields.updated}
+          - {name: resolved, path: fields.resolutiondate}
+          - {name: due, path: fields.duedate}
+          - {name: labels, path: fields.labels}
+          - {name: project, path: fields.project.key}
+    - name: get_issue
+      description: Get one Jira issue by key (e.g. ABC-123) from an exposed project.
+      request:
+        path: /rest/api/3/issue/{issue_key}
+        query:
+          fields: summary,status,issuetype,priority,assignee,reporter,created,updated,resolutiondate,duedate,labels,project,parent,components,fixVersions
+      params:
+        type: object
+        properties:
+          issue_key: {type: string, pattern: '^[A-Z][A-Z0-9_]{0,49}-[0-9]{1,10}$', description: 'Issue key, e.g. ABC-123'}
+        required: [issue_key]
+        additionalProperties: false
+      scope: [{type: jira_issue_key, param: issue_key}]
+      result:
+        items: $
+        columns:
+          - {name: key, path: key}
+          - {name: summary, path: fields.summary}
+          - {name: status, path: fields.status.name}
+          - {name: type, path: fields.issuetype.name}
+          - {name: priority, path: fields.priority.name}
+          - {name: assignee, path: fields.assignee.displayName}
+          - {name: reporter, path: fields.reporter.displayName}
+          - {name: created, path: fields.created}
+          - {name: updated, path: fields.updated}
+          - {name: resolved, path: fields.resolutiondate}
+          - {name: due, path: fields.duedate}
+          - {name: labels, path: fields.labels}
+          - {name: parent, path: fields.parent.key}
+          - {name: project, path: fields.project.key}

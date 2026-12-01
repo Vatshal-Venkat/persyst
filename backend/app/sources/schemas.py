@@ -82,9 +82,21 @@ class SchemaObjectOut(BaseModel):
     namespace: str | None
     row_estimate: int | None
     exposed: bool
-    description: str | None
+    description: str | None  # the admin's description
     synonyms: list[str]
     columns: list[ColumnOut]
+    # What the system itself says about the object (API operation summary, MCP tool
+    # description). Untrusted for MCP: show verbatim as text, never as HTML.
+    source_description: str | None = None
+    # Engine details shown to the admin before enabling: HTTP method/path, input schema,
+    # MCP annotations (readOnlyHint ...).
+    details: dict[str, Any] = Field(default_factory=dict)
+    # The admin must tick "this does not modify data" to expose it.
+    requires_confirmation: bool = False
+    confirmed: bool = False
+    # Exposed, but the object changed since the admin enabled/confirmed it; it is NOT
+    # offered to the AI until the admin reviews and saves again.
+    needs_review: bool = False
 
 
 class SchemaOut(BaseModel):
@@ -107,6 +119,9 @@ class ExposureItemIn(BaseModel):
     description: str | None = Field(default=None, max_length=2000)
     synonyms: list[str] = Field(default_factory=list, max_length=20)
     columns: list[ColumnSettingIn] = Field(default_factory=list, max_length=2000)
+    # Required (true) for objects with requires_confirmation, unless already confirmed for
+    # the current definition.
+    confirm: bool = False
 
 
 class ExposureIn(BaseModel):

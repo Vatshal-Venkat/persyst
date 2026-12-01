@@ -27,6 +27,9 @@ class ChatMessage:
     content: str | None = None
     tool_calls: list[ToolCall] = field(default_factory=list)
     tool_call_id: str | None = None
+    # Opaque provider items from the round that produced this assistant message (e.g. OpenAI
+    # encrypted reasoning). Only kept in memory within one agent run; never persisted.
+    provider_items: list[dict[str, Any]] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -51,6 +54,8 @@ class RoundComplete:
     usage: Usage
     model: str
     finish_reason: str | None = None
+    # Provider items to replay with the assistant message in the next round.
+    replay: list[dict[str, Any]] = field(default_factory=list)
 
 
 LLMEvent = TextDelta | ToolCallsReady | RoundComplete

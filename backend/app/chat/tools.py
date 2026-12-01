@@ -11,9 +11,8 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any
 
-from app.connectors.engines.sql.engine import SqlEngine
 from app.connectors.guards.sql_validator import SqlPolicy
-from app.connectors.sdk import SourceContext
+from app.connectors.sdk import ExposedItem, SourceContext, SqlQueryEngine, ToolEngine, ToolSpec
 from app.llm.base import ToolDef
 
 SET_INTERPRETATION = "set_interpretation"
@@ -40,10 +39,12 @@ class ExposedObject:
 
 @dataclass
 class SourceTools:
+    """A SQL-queried source (databases, uploaded files): list/describe/run_sql tools."""
+
     source_id: uuid.UUID
     name: str
     slug: str
-    engine: SqlEngine
+    engine: SqlQueryEngine
     ctx: SourceContext
     objects: dict[str, ExposedObject]
     max_rows: int
@@ -102,6 +103,23 @@ class SourceTools:
         return None
 
 
+@dataclass
+class ApiSourceTools:
+    """A source whose tools come from its engine (REST operations, MCP tools, MongoDB)."""
+
+    source_id: uuid.UUID
+    name: str
+    slug: str
+    engine: ToolEngine
+    ctx: SourceContext
+    exposed: list[ExposedItem]
+    specs: dict[str, ToolSpec]  # action -> spec
+    max_rows: int
+
+
+AnySource = SourceTools | ApiSourceTools
+
+
 def slugify(name: str, taken: set[str]) -> str:
     base = re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")[:30] or "source"
     slug, n = base, 2
@@ -114,9 +132,9 @@ def slugify(name: str, taken: set[str]) -> str:
 
 @dataclass
 class Toolset:
-    sources: dict[str, SourceTools] = field(default_factory=dict)  # slug -> tools
+    sources: dict[str, AnySource] = field(default_factory=dict)  # slug -> tools
 
-    def resolve(self, tool_name: str) -> tuple[SourceTools, str] | None:
+    def resolve(self, tool_name: str) -> tuple[AnySource, str] | None:
         slug, sep, action = tool_name.partition("__")
         if not sep or slug not in self.sources:
             return None
@@ -162,6 +180,16 @@ class Toolset:
             ),
         ]
         for slug, src in self.sources.items():
+            if isinstance(src, ApiSourceTools):
+                defs.extend(
+                    ToolDef(
+                        name=f"{slug}__{spec.action}",
+                        description=f"[{src.name}] {spec.description}"[:1024],
+                        parameters=spec.parameters,
+                    )
+                    for spec in src.specs.values()
+                )
+                continue
             defs.extend(
                 [
                     ToolDef(
@@ -212,7 +240,10 @@ class Toolset:
         )
 
 
-def _source_digest(slug: str, src: SourceTools, *, detailed: bool) -> str:
+def _source_digest(slug: str, src: AnySource, *, detailed: bool) -> str:
+    if isinstance(src, ApiSourceTools):
+        head = f'Source "{src.name}" — tools {slug}__* (call them; there is no SQL here)'
+        return head + "\n" + src.engine.digest(src.ctx, src.exposed)
     lines = [f'Source "{src.name}" — tools {slug}__*, SQL dialect: {src.dialect}']
     for obj in src.objects.values():
         head = f"- {obj.path} ({obj.kind}"

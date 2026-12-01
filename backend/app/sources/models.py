@@ -5,6 +5,7 @@ from datetime import datetime
 from typing import Any
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     DateTime,
     ForeignKey,
@@ -113,6 +114,13 @@ class ExposureObject(TimestampMixin, Base):
     columns: Mapped[list[dict[str, Any]]] = mapped_column(
         JSONB, default=list, server_default=text("'[]'::jsonb")
     )
+    # ObjectInfo.fingerprint() of the definition the admin exposed. Untrusted tools (MCP)
+    # and confirmed objects are only offered to the model while it still matches (drift).
+    fingerprint: Mapped[str | None] = mapped_column(String(64))
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    confirmed_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
 
 
 class SourceAccess(Base):
@@ -130,3 +138,23 @@ class SourceAccess(Base):
     tenant_id: Mapped[uuid.UUID] = _tenant_fk()
     source_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
     user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+
+
+class SourceFile(CreatedAtMixin, Base):
+    """A file uploaded to a CSV/Excel source; becomes one queryable table."""
+
+    __tablename__ = "source_files"
+    __table_args__ = (_source_fk(), UniqueConstraint("source_id", "table_name"))
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = _tenant_fk()
+    source_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), index=True)
+    filename: Mapped[str] = mapped_column(String(255))
+    table_name: Mapped[str] = mapped_column(String(128))
+    content_type: Mapped[str | None] = mapped_column(String(128))
+    size_bytes: Mapped[int] = mapped_column(BigInteger)
+    storage_key: Mapped[str] = mapped_column(String(512))
+    sheet: Mapped[str | None] = mapped_column(String(255))
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )

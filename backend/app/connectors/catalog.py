@@ -50,9 +50,25 @@ def _check(preset: Preset, filename: str) -> None:
         if profile not in engine.profiles:
             raise PresetError(f"{filename}: {preset.id} has unknown profile {profile!r}")
     fields = engine.config_model.model_fields
-    for name in [*preset.defaults, *preset.hidden_fields]:
+    secret_fields = engine.secret_model.model_fields
+    for name in preset.defaults:
         if name not in fields:
             raise PresetError(f"{filename}: {preset.id} references unknown field {name!r}")
+    for name in preset.hidden_fields:
+        if name not in fields and name not in secret_fields:
+            raise PresetError(f"{filename}: {preset.id} references unknown field {name!r}")
+    for name in preset.required_fields:
+        if name not in fields and name not in secret_fields:
+            raise PresetError(f"{filename}: {preset.id} requires unknown field {name!r}")
+        if name in preset.hidden_fields:
+            raise PresetError(f"{filename}: {preset.id} requires hidden field {name!r}")
+    for name in preset.field_labels:
+        if name not in fields and name not in secret_fields:
+            raise PresetError(f"{filename}: {preset.id} relabels unknown field {name!r}")
+    try:
+        engine.check_preset(preset)
+    except ValueError as exc:
+        raise PresetError(f"{filename}: {preset.id}: {exc}") from exc
 
 
 def _schema(model: type[BaseModel], preset: Preset | None) -> dict[str, Any]:
@@ -60,6 +76,9 @@ def _schema(model: type[BaseModel], preset: Preset | None) -> dict[str, Any]:
     if preset is None:
         return schema
     props: dict[str, Any] = schema.get("properties", {})
+    for name, label in preset.field_labels.items():
+        if name in props:
+            props[name]["title"] = label
     for name, value in preset.defaults.items():
         if name in props:
             props[name]["default"] = value
@@ -67,6 +86,29 @@ def _schema(model: type[BaseModel], preset: Preset | None) -> dict[str, Any]:
         props.pop(name, None)
         if name in schema.get("required", []):
             schema["required"].remove(name)
+    _mark_required(schema, preset)
+    return schema
+
+
+def _mark_required(schema: dict[str, Any], preset: Preset) -> None:
+    props: dict[str, Any] = schema.get("properties", {})
+    required: list[str] = schema.setdefault("required", [])
+    for name in preset.required_fields:
+        if name in props and name not in required:
+            required.append(name)
+
+
+def _secret_schema(model: type[BaseModel], preset: Preset) -> dict[str, Any]:
+    schema = copy.deepcopy(model.model_json_schema())
+    props: dict[str, Any] = schema.get("properties", {})
+    for name, label in preset.field_labels.items():
+        if name in props:
+            props[name]["title"] = label
+    for name in preset.hidden_fields:
+        props.pop(name, None)
+        if name in schema.get("required", []):
+            schema["required"].remove(name)
+    _mark_required(schema, preset)
     return schema
 
 
@@ -99,7 +141,7 @@ def entry_for(preset: Preset) -> CatalogEntry:
         help=preset.help,
         profile_choices=preset.profile_choices,
         config_schema=_schema(engine.config_model, preset) if engine else None,
-        secret_schema=_schema(engine.secret_model, None) if engine else None,
+        secret_schema=_secret_schema(engine.secret_model, preset) if engine else None,
     )
 
 

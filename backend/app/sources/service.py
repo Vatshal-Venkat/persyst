@@ -8,10 +8,11 @@ from __future__ import annotations
 
 import re
 import uuid
+from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import Request
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, SecretStr, ValidationError
 from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -19,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.audit import service as audit
 from app.connectors import catalog
 from app.connectors.engines import get_engine
+from app.connectors.engines.files.store import store_for
 from app.connectors.sdk import (
     ConnectorError,
     Engine,
@@ -74,9 +76,10 @@ def _resolve_preset(preset_id: str) -> tuple[Preset, Engine]:
 
 
 def _validate_config(engine: Engine, preset: Preset, raw: dict[str, Any]) -> BaseModel:
-    merged = {**preset.defaults, **raw}
-    for hidden in preset.hidden_fields:
-        merged.pop(hidden, None)
+    # Hidden fields are fixed by the preset (e.g. GitHub's API base URL): the client can't set
+    # them, and they take the preset's default if it has one.
+    user = {k: v for k, v in raw.items() if k not in preset.hidden_fields}
+    merged = {**preset.defaults, **user}
     try:
         return engine.config_model.model_validate(merged)
     except ValidationError as exc:
@@ -85,7 +88,23 @@ def _validate_config(engine: Engine, preset: Preset, raw: dict[str, Any]) -> Bas
         ) from None
 
 
+def _check_required(preset: Preset, config: BaseModel, secret: BaseModel | None) -> None:
+    missing: list[dict[str, Any]] = []
+    for name in preset.required_fields:
+        for prefix, model in (("config", config), ("secret", secret)):
+            if model is None or name not in type(model).model_fields:
+                continue
+            value = getattr(model, name)
+            if isinstance(value, SecretStr):
+                value = value.get_secret_value()
+            if value in (None, "", [], {}):
+                missing.append({"loc": ["body", prefix, name], "message": "Field required"})
+    if missing:
+        raise AppError(422, "validation_error", "Some fields are invalid.", fields=missing)
+
+
 def _validate_secret(engine: Engine, raw: dict[str, Any]) -> BaseModel:
+    raw = {k: v for k, v in raw.items() if v not in (None, "")}
     try:
         return engine.secret_model.model_validate(raw)
     except ValidationError as exc:
@@ -154,6 +173,7 @@ async def _context(
         secret=engine.secret_model.model_validate(secret_raw),
         settings=svc.settings,
         profile=source.profile,
+        preset=catalog.presets().get(source.preset_id),
     )
     return engine, ctx
 
@@ -253,6 +273,7 @@ async def create_source(
         profile = data.profile
     config = _validate_config(engine, preset, data.config)
     secret = _validate_secret(engine, data.secret)
+    _check_required(preset, config, secret)
 
     source_id = uuid.uuid4()
     source = DataSource(
@@ -348,8 +369,9 @@ async def replace_secret(
     svc: Services,
 ) -> DataSource:
     source = await _get(db, source_id)
-    _, engine = _resolve_preset(source.preset_id)
+    preset, engine = _resolve_preset(source.preset_id)
     secret = _validate_secret(engine, data.secret)
+    _check_required(preset, engine.config_model.model_validate(source.config), secret)
     source.secret_enc = await svc.box.encrypt(
         db, source.tenant_id, source_aad(source.tenant_id, source.id), secret_plaintext(secret)
     )
@@ -392,10 +414,16 @@ async def set_enabled(
 
 
 async def delete_source(
-    db: AsyncSession, principal: Principal, source_id: uuid.UUID, *, request: Request
+    db: AsyncSession,
+    principal: Principal,
+    source_id: uuid.UUID,
+    *,
+    request: Request,
+    svc: Services | None = None,
 ) -> None:
     source = await _get(db, source_id)
     name = source.name
+    tenant_id, engine_key = source.tenant_id, source.engine
     await db.delete(source)
     audit.record(
         db,
@@ -408,6 +436,9 @@ async def delete_source(
         request=request,
     )
     await db.commit()
+    if engine_key == "files" and svc is not None:
+        # Uploaded files are customer data: remove them with the source.
+        store_for(svc.settings).delete_source(tenant_id, source_id)
 
 
 # ---------------------------------------------------------------- test & discovery
@@ -527,6 +558,17 @@ async def get_schema(db: AsyncSession, source_id: uuid.UUID) -> s.SchemaOut:
                 exposed=exp is not None and exp.enabled,
                 description=exp.description if exp else None,
                 synonyms=exp.synonyms if exp else [],
+                source_description=obj.description,
+                details=obj.meta,
+                requires_confirmation=obj.requires_confirmation,
+                confirmed=bool(
+                    exp is not None
+                    and exp.confirmed_at is not None
+                    and exp.fingerprint == obj.fingerprint()
+                ),
+                needs_review=bool(
+                    exp is not None and obj.drift_gated and exp.fingerprint != obj.fingerprint()
+                ),
                 columns=[
                     s.ColumnOut(
                         name=c.name,
@@ -589,19 +631,74 @@ async def set_exposure(
             422, "validation_error", "Some objects or columns don't exist.", fields=errors
         )
 
+    previous = {
+        e.path: e
+        for e in await db.scalars(
+            select(ExposureObject).where(ExposureObject.source_id == source_id)
+        )
+    }
+    confirmations: dict[str, tuple[datetime | None, uuid.UUID | None]] = {}
+    unconfirmed: list[dict[str, Any]] = []
+    newly_confirmed: list[str] = []
+    for i, item in enumerate(data.objects):
+        obj = objects[item.path]
+        if not obj.requires_confirmation:
+            confirmations[item.path] = (None, None)
+            continue
+        prev = previous.get(item.path)
+        if (
+            prev is not None
+            and prev.confirmed_at is not None
+            and prev.fingerprint == obj.fingerprint()
+        ):
+            confirmations[item.path] = (prev.confirmed_at, prev.confirmed_by)
+        elif item.confirm:
+            confirmations[item.path] = (datetime.now(UTC), principal.user.id)
+            newly_confirmed.append(item.path)
+        else:
+            unconfirmed.append(
+                {
+                    "loc": ["body", "objects", str(i), "confirm"],
+                    "message": "this may change data; confirm it is a read-only operation",
+                }
+            )
+    if unconfirmed:
+        raise AppError(
+            422,
+            "confirmation_required",
+            "Some tools aren't marked read-only. Confirm each one doesn't modify data.",
+            fields=unconfirmed,
+        )
+
     await db.execute(delete(ExposureObject).where(ExposureObject.source_id == source_id))
     for item in data.objects:
+        obj = objects[item.path]
+        confirmed_at, confirmed_by = confirmations[item.path]
         db.add(
             ExposureObject(
                 tenant_id=principal.tenant_id,
                 source_id=source_id,
-                kind=objects[item.path].kind,
+                kind=obj.kind,
                 path=item.path,
                 enabled=True,
                 description=item.description,
                 synonyms=[x.strip() for x in item.synonyms if x.strip()],
                 columns=[c.model_dump() for c in item.columns if c.hidden or c.description],
+                fingerprint=obj.fingerprint(),
+                confirmed_at=confirmed_at,
+                confirmed_by=confirmed_by,
             )
+        )
+    for path in newly_confirmed:
+        audit.record(
+            db,
+            tenant_id=principal.tenant_id,
+            action="source.tool_confirmed_read_only",
+            actor_id=principal.user.id,
+            target_type="source",
+            target_id=source_id,
+            details={"path": path[:200]},
+            request=request,
         )
     audit.record(
         db,

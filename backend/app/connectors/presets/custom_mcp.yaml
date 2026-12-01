@@ -1,0 +1,16 @@
+id: custom-mcp
+name: Custom MCP server
+category: custom
+engine: mcp
+order: 3
+description: Any remote MCP server (Streamable HTTP). Enable its tools one by one.
+docs_url: https://modelcontextprotocol.io/specification/2025-06-18/basic/transports
+keywords: [mcp, model context protocol, tools, agent]
+defaults: {auth_type: bearer}
+help: >-
+  Enter the server's Streamable HTTP endpoint (usually ending in /mcp) and its token.
+  Persyst only connects to remote servers over https; servers that only speak stdio must be
+  exposed over HTTP first (for example with an MCP proxy). All tools start disabled: enable
+  only the ones you need, and tools the server doesn't mark read-only need your
+  confirmation that they don't change data. If a tool changes later, it is switched off
+  until you review it again.

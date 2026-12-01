@@ -16,13 +16,16 @@ from typing import Any, Protocol
 from app.chat.tools import (
     ASK_CLARIFICATION,
     SET_INTERPRETATION,
+    AnySource,
+    ApiSourceTools,
     SourceTools,
     Toolset,
     parse_arguments,
 )
+from app.connectors.guards.args import validate_args
 from app.connectors.guards.sql_validator import SqlRejected, validate_sql
 from app.connectors.results import QueryResult, rows_for_llm
-from app.connectors.sdk import ConnectorError
+from app.connectors.sdk import ConnectorError, ToolRejected
 from app.core.config import Settings
 from app.llm.base import (
     ChatMessage,
@@ -44,7 +47,7 @@ class Recorder(Protocol):
         self,
         *,
         execution_id: uuid.UUID,
-        source: SourceTools,
+        source: AnySource,
         tool_name: str,
         status: str,
         original_query: str,
@@ -113,6 +116,7 @@ class Agent:
             started = time.perf_counter()
             calls: list[ToolCall] = []
             round_text: list[str] = []
+            replay: list[dict[str, Any]] = []
             async for ev in self.provider.stream(
                 messages,
                 tools,
@@ -130,6 +134,7 @@ class Agent:
                     out.model = ev.model
                     out.input_tokens += ev.usage.input_tokens
                     out.output_tokens += ev.usage.output_tokens
+                    replay = ev.replay
                     await self.recorder.usage(model=ev.model, usage=ev.usage)
             out.timeline.append({"label": "Model", "ms": _ms(started)})
             text = "".join(round_text)
@@ -138,7 +143,11 @@ class Agent:
             if not calls:
                 break
 
-            messages.append(ChatMessage("assistant", content=text or None, tool_calls=calls))
+            messages.append(
+                ChatMessage(
+                    "assistant", content=text or None, tool_calls=calls, provider_items=replay
+                )
+            )
             self._last_failed = False
             for call in calls:
                 result_holder: list[str] = []
@@ -197,6 +206,11 @@ class Agent:
             result.append(json.dumps({"error": f"Unknown tool {call.name!r}."}))
             return
         source, action = resolved
+
+        if isinstance(source, ApiSourceTools):
+            async for event in self._run_tool(source, call.name, action, args, result):
+                yield event
+            return
 
         if action == "list_tables":
             yield "step", {"phase": "reading_schema", "source": source.name}
@@ -302,6 +316,120 @@ class Agent:
             {
                 **base,
                 "query": validated.sql,
+                "columns": [c.model_dump() for c in query_result.columns],
+                "rows": query_result.rows[:UI_PREVIEW_ROWS],
+                "row_count": len(query_result.rows),
+                "truncated": query_result.truncated,
+                "duration_ms": query_result.duration_ms,
+            },
+        )
+        result.append(rows_for_llm(query_result))
+
+    async def _run_tool(
+        self,
+        source: ApiSourceTools,
+        tool_name: str,
+        action: str,
+        args: dict[str, Any],
+        result: list[str],
+    ) -> AsyncIterator[Event]:
+        """REST operations, MCP tools, MongoDB: validate args in code, then let the engine
+        run the call (it applies its own scope checks) and record it like a query."""
+        out = self.outcome
+        spec = source.specs.get(action)
+        if spec is None:
+            result.append(json.dumps({"error": f"Unknown tool {tool_name!r}."}))
+            return
+        if self._queries >= self.settings.chat_max_tool_calls:
+            result.append(
+                json.dumps(
+                    {"error": "Query limit reached for this question. Answer with what you have."}
+                )
+            )
+            return
+        self._queries += 1
+        execution_id = uuid.uuid4()
+        out.execution_ids.append(str(execution_id))
+        base = {
+            "execution_id": str(execution_id),
+            "source_id": str(source.source_id),
+            "source_name": source.name,
+        }
+        requested = f"{action} {json.dumps(args, ensure_ascii=False, sort_keys=True)}"[:20000]
+
+        yield "step", {"phase": "checking", "source": source.name}
+        started = time.perf_counter()
+        try:
+            validate_args(args, spec.parameters)
+            yield "step", {"phase": "querying", "source": source.name}
+            yield "tool_started", {**base, "query": requested}
+            run = await source.engine.call_tool(
+                source.ctx, action, args, source.exposed, max_rows=source.max_rows
+            )
+        except ToolRejected as exc:
+            self._failure()
+            await self.recorder.tool_execution(
+                execution_id=execution_id,
+                source=source,
+                tool_name=tool_name,
+                status="rejected",
+                original_query=requested,
+                rendered_query=None,
+                result=None,
+                error_code=exc.code,
+                error_message=exc.message,
+                duration_ms=_ms(started),
+            )
+            out.timeline.append({"label": f"Check call ({source.name})", "ms": _ms(started)})
+            yield (
+                "tool_error",
+                {**base, "query": requested, "code": exc.code, "message": exc.message},
+            )
+            result.append(self._error_for_model(exc.message))
+            return
+        except ConnectorError as exc:
+            self._failure()
+            await self.recorder.tool_execution(
+                execution_id=execution_id,
+                source=source,
+                tool_name=tool_name,
+                status="error",
+                original_query=requested,
+                rendered_query=None,
+                result=None,
+                error_code="call_failed",
+                error_message=str(exc),
+                duration_ms=_ms(started),
+            )
+            out.timeline.append({"label": f"Call {source.name}", "ms": _ms(started)})
+            yield (
+                "tool_error",
+                {**base, "query": requested, "code": "call_failed", "message": str(exc)},
+            )
+            result.append(self._error_for_model(str(exc)))
+            return
+
+        query_result: QueryResult = run.result
+        await self.recorder.tool_execution(
+            execution_id=execution_id,
+            source=source,
+            tool_name=tool_name,
+            status="ok",
+            original_query=requested,
+            rendered_query=run.display_query,
+            result=query_result,
+            error_code=None,
+            error_message=None,
+            duration_ms=query_result.duration_ms,
+        )
+        if str(source.source_id) not in out.source_ids:
+            out.source_ids.append(str(source.source_id))
+        out.timeline.append({"label": f"Call {source.name}", "ms": _ms(started)})
+        yield (
+            "tool_result",
+            {
+                **base,
+                "query": run.display_query,
                 "columns": [c.model_dump() for c in query_result.columns],
                 "rows": query_result.rows[:UI_PREVIEW_ROWS],
                 "row_count": len(query_result.rows),

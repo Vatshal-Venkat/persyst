@@ -7,6 +7,8 @@ one configured connection in a tenant.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import uuid
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
@@ -94,6 +96,34 @@ class ObjectInfo(BaseModel):
     columns: list[ColumnInfo] = Field(default_factory=list)
     row_estimate: int | None = None
     description: str | None = None
+    # Engine-specific facts the tools need (operation method/path/params, MCP inputSchema and
+    # annotations, ...). Part of the snapshot, so changes show up as drift.
+    meta: dict[str, Any] = Field(default_factory=dict)
+    # True for objects whose exposure needs an explicit admin confirmation ("this does not
+    # modify data"), e.g. MCP tools without readOnlyHint or REST POST operations.
+    requires_confirmation: bool = False
+
+    @property
+    def drift_gated(self) -> bool:
+        """Exposures of these objects are honoured only while the fingerprint matches:
+        tools from untrusted servers (MCP) and anything the admin had to confirm."""
+        return self.kind == "tool" or self.requires_confirmation
+
+    def fingerprint(self) -> str:
+        """Hash of everything that defines what calling this object does. An exposure is
+        only honoured while the object's fingerprint matches the one confirmed by the admin,
+        so a changed tool (drift) is never silently used."""
+        payload = json.dumps(
+            {
+                "kind": self.kind,
+                "columns": [c.model_dump() for c in self.columns],
+                "meta": self.meta,
+                "requires_confirmation": self.requires_confirmation,
+            },
+            sort_keys=True,
+            default=str,
+        )
+        return hashlib.sha256(payload.encode()).hexdigest()
 
 
 class SchemaSnapshot(BaseModel):
@@ -116,6 +146,8 @@ class SourceContext:
     settings: Settings
     profile: str | None = None
     extras: dict[str, Any] = field(default_factory=dict)
+    # The preset this source was created from (engine-specific data lives in preset.spec).
+    preset: Preset | None = None
 
     def secret_values(self) -> list[str]:
         """Plaintext secret values, for scrubbing from error messages."""
@@ -153,6 +185,11 @@ class Engine(ABC):
     @abstractmethod
     async def discover(self, ctx: SourceContext) -> SchemaSnapshot: ...
 
+    def check_preset(self, preset: Preset) -> None:
+        """Validate a preset's engine-specific `spec` at startup; raise ValueError."""
+        if preset.spec:
+            raise ValueError(f"engine {self.key!r} does not take a preset spec")
+
 
 class ConnectorError(Exception):
     """Raised by engines with a user-safe message (secrets already scrubbed)."""
@@ -160,6 +197,110 @@ class ConnectorError(Exception):
     def __init__(self, message: str, *, stage: str | None = None) -> None:
         super().__init__(message)
         self.stage = stage
+
+
+class ToolRejected(Exception):
+    """The model's tool call failed validation; nothing was sent to the customer system.
+    The message is shown to the model (so it can fix the call) and to the user."""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+# ---------------------------------------------------------------- LLM tools
+
+
+@dataclass(frozen=True)
+class ExposedColumn:
+    name: str
+    type: str
+    description: str | None = None
+
+
+@dataclass(frozen=True)
+class ExposedItem:
+    """One admin-exposed object as engines see it at chat time (hidden columns removed)."""
+
+    path: str
+    kind: str
+    name: str
+    description: str | None  # admin's description (falls back to the discovered one)
+    synonyms: tuple[str, ...]
+    columns: tuple[ExposedColumn, ...]
+    row_estimate: int | None
+    meta: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class ToolSpec:
+    """A tool an engine offers for one source. The chat layer namespaces it as
+    `<source_slug>__<action>`; `action` must match ^[a-z][a-z0-9_]{0,31}$."""
+
+    action: str
+    description: str
+    parameters: dict[str, Any]  # JSON Schema (object); args are validated against it in code
+
+
+@dataclass(frozen=True)
+class ToolRun:
+    result: Any  # app.connectors.results.QueryResult (kept Any to avoid an import cycle)
+    # Human-readable description of what was actually executed, shown in the UI and stored
+    # as tool_executions.rendered_query, e.g. "GET /rest/api/3/search/jql?jql=...".
+    # Must never contain secrets.
+    display_query: str
+
+
+class ToolEngine(Engine):
+    """Engines whose LLM tools are not SQL: REST, MCP, documents (MongoDB).
+
+    Invariant 3 applies: everything in `args` is untrusted model output. Validate it against
+    the tool's schema and the exposure in code before touching the customer system.
+    """
+
+    @abstractmethod
+    def build_tools(self, ctx: SourceContext, exposed: list[ExposedItem]) -> list[ToolSpec]: ...
+
+    @abstractmethod
+    async def call_tool(
+        self,
+        ctx: SourceContext,
+        action: str,
+        args: dict[str, Any],
+        exposed: list[ExposedItem],
+        *,
+        max_rows: int,
+    ) -> ToolRun:
+        """Raise ToolRejected for invalid calls, ConnectorError for runtime failures."""
+        ...
+
+    def digest(self, ctx: SourceContext, exposed: list[ExposedItem]) -> str:
+        """Short description of what this source offers, for the system prompt."""
+        lines = []
+        for item in exposed:
+            line = f"- {item.path} ({item.kind})"
+            if item.description:
+                line += f": {item.description[:300]}"
+            if item.synonyms:
+                line += f" [also called: {', '.join(item.synonyms)}]"
+            lines.append(line)
+        return "\n".join(lines)
+
+
+class SqlQueryEngine(Engine):
+    """Engines queried with validated SQL (SQL databases, uploaded files via DuckDB)."""
+
+    @abstractmethod
+    def dialect(self, ctx: SourceContext) -> str: ...
+
+    @abstractmethod
+    def default_namespace(self, ctx: SourceContext) -> str: ...
+
+    @abstractmethod
+    async def run_query(self, ctx: SourceContext, sql: str, max_rows: int) -> Any:
+        """Execute an already-validated SELECT; return a QueryResult."""
+        ...
 
 
 def secret_plaintext(model: BaseModel) -> dict[str, Any]:
@@ -195,3 +336,11 @@ class Preset(BaseModel):
     hidden_fields: list[str] = Field(default_factory=list)
     help: str | None = None  # setup guidance shown in the wizard (e.g. read-only user SQL)
     order: int = 100
+    # Relabel engine form fields for this tool, e.g. {"password": "API token"}.
+    field_labels: dict[str, str] = Field(default_factory=dict)
+    # Config/secret fields that are optional on the engine but required for this tool
+    # (e.g. GitHub's token). Marked required in the form and enforced by the API.
+    required_fields: list[str] = Field(default_factory=list)
+    # Engine-specific data (REST tools/discovery, MCP server URL, ...), checked by
+    # Engine.check_preset at startup.
+    spec: dict[str, Any] = Field(default_factory=dict)

@@ -1,0 +1,39 @@
+- id: mongodb
+  name: MongoDB
+  category: databases
+  engine: document
+  profile: mongodb
+  order: 32
+  description: Ask questions about any MongoDB database (self-hosted or Atlas).
+  docs_url: https://www.mongodb.com/docs/manual/reference/built-in-roles/#mongodb-authrole-read
+  keywords: [mongo, mongodb, atlas, nosql, documents]
+  defaults: {port: 27017, scheme: mongodb, auth_source: admin, tls: require}
+  help: |
+    Create a read-only user for Persyst (in mongosh):
+
+      use admin
+      db.createUser({
+        user: "persyst_reader",
+        pwd: "<strong password>",
+        roles: [{ role: "read", db: "<your database>" }]
+      })
+
+    For MongoDB Atlas, choose the "MongoDB Atlas" connector or set the connection type to
+    mongodb+srv, and add our egress IPs to the Atlas IP access list.
+
+- id: mongodb-atlas
+  name: MongoDB Atlas
+  category: databases
+  engine: document
+  profile: mongodb
+  order: 33
+  description: MongoDB Atlas clusters, via their mongodb+srv address.
+  docs_url: https://www.mongodb.com/docs/atlas/security-add-mongodb-users/
+  keywords: [mongo, mongodb, atlas, nosql, documents]
+  defaults: {scheme: mongodb+srv, auth_source: admin, tls: require}
+  hidden_fields: [port, scheme]
+  field_labels: {host: Cluster address}
+  help: |
+    In Atlas, open Database Access and add a database user with the built-in role
+    "Only read any database" (or "read" on one database). Then add our egress IPs under
+    Network Access. The cluster address looks like cluster0.abcde.mongodb.net.

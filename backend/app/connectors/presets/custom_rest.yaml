@@ -1,0 +1,14 @@
+id: custom-rest
+name: Custom REST API
+category: custom
+engine: rest
+order: 2
+description: Connect any HTTPS JSON API. Import an OpenAPI 3 spec or define endpoints by hand.
+keywords: [api, openapi, swagger, http, rest, internal api]
+defaults: {auth_type: bearer}
+help: |
+  Persyst calls the API only at the base URL you enter (https, public address; allowlist our
+  egress IPs if needed). Operations come from your OpenAPI 3.x document (URL or pasted) or the
+  endpoints you define. Only GET operations are offered by default; a POST operation (e.g. a
+  search endpoint) can be enabled only after you confirm it doesn't modify data. PUT, PATCH and
+  DELETE are never offered. Use a read-only credential.

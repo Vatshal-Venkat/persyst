@@ -1,0 +1,19 @@
+id: github-mcp
+name: GitHub (MCP server)
+category: saas
+engine: mcp
+order: 58
+description: GitHub's hosted MCP server in read-only mode (repositories, issues, pull requests, code).
+docs_url: https://github.com/github/github-mcp-server/blob/main/docs/remote-server.md
+keywords: [github, git, mcp, issues, pull requests, code]
+# The read-only endpoint plus the X-MCP-Readonly header: the server only offers read tools.
+defaults: {url: "https://api.githubcopilot.com/mcp/readonly", auth_type: bearer}
+hidden_fields: [url, auth_type, header_name]
+field_labels: {token: Personal access token}
+required_fields: [token]
+spec:
+  headers: {X-MCP-Readonly: "true"}
+help: >-
+  Create a fine-grained personal access token (GitHub > Settings > Developer settings) with
+  read-only access to the repositories Persyst may see. The token is sent as a bearer token
+  to GitHub's MCP server; Persyst uses its read-only endpoint.

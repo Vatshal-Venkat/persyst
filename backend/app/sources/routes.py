@@ -134,6 +134,6 @@ async def enable_source(
 
 @router.delete("/{source_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_source(
-    source_id: uuid.UUID, principal: AdminPrincipal, request: Request, db: DB
+    source_id: uuid.UUID, principal: AdminPrincipal, request: Request, db: DB, svc: Svc
 ) -> None:
-    await service.delete_source(db, principal, source_id, request=request)
+    await service.delete_source(db, principal, source_id, request=request, svc=svc)

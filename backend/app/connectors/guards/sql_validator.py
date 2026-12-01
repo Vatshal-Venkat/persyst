@@ -87,9 +87,30 @@ DENIED_FUNCTIONS = frozenset(
         "sys_exec",
         "sys_eval",
         "last_insert_id",
+        # DuckDB (uploaded files): file/network readers, environment, nested SQL execution.
+        # Table-function forms are rejected as table functions already; these catch the
+        # scalar forms. The engine also runs with external access disabled.
+        "read_csv",
+        "read_csv_auto",
+        "read_parquet",
+        "parquet_scan",
+        "read_json",
+        "read_json_auto",
+        "read_json_objects",
+        "read_ndjson",
+        "read_ndjson_auto",
+        "read_ndjson_objects",
+        "read_text",
+        "read_blob",
+        "read_xlsx",
+        "sniff_csv",
+        "glob",
+        "getenv",
+        "query",
+        "query_table",
     }
 )
-DENIED_PREFIXES = ("pg_", "lo_", "dblink", "sys_", "xp_", "sp_")
+DENIED_PREFIXES = ("pg_", "lo_", "dblink", "sys_", "xp_", "sp_", "duckdb_", "pragma_", "parquet_")
 
 
 class SqlRejected(Exception):
@@ -209,6 +230,65 @@ def _qualify(stmt: exp.Expression, policy: SqlPolicy) -> exp.Expression:
         raise SqlRejected("unsupported_sql", f"This query can't be checked safely: {exc}") from None
 
 
+# Constructs that reach columns without naming them, so qualification can't check them
+# against the visible-column list (DuckDB positional refs, COLUMNS(), SUMMARIZE).
+NAMELESS_COLUMN_NODES: tuple[type[exp.Expression], ...] = (
+    exp.PositionalColumn,
+    exp.Columns,
+    exp.Summarize,
+)
+
+
+def _check_columns(stmt: exp.Expression) -> None:
+    """After qualification every column must be a named, visible column of a relation.
+
+    Hidden columns are kept out by qualify(validate_qualify_columns=True) refusing names it
+    can't resolve. Whole-row references never name a column, so block them explicitly:
+    `SELECT s FROM t s`, `row_to_json(s)`, `to_jsonb(t.*)`, `(s).*`, `(s).col`, DuckDB
+    `SELECT t FROM t` / `COLUMNS(*)` / `#3` / `SUMMARIZE t`.
+    """
+    relations: set[str] = set()
+    for node in stmt.walk():
+        if isinstance(node, (exp.Table, exp.Subquery, exp.CTE)) and node.alias_or_name:
+            relations.add(node.alias_or_name.lower())
+    for node in stmt.walk():
+        if isinstance(node, NAMELESS_COLUMN_NODES):
+            raise SqlRejected(
+                "column_not_named",
+                "Refer to columns by name (positional references, COLUMNS() and SUMMARIZE "
+                "aren't allowed).",
+            )
+        if isinstance(node, exp.TableColumn):
+            raise SqlRejected(
+                "whole_row",
+                f"'{node.name}' is a table, not a column. Select specific columns by name.",
+            )
+        if isinstance(node, exp.Star) and not isinstance(node.parent, exp.Count):
+            raise SqlRejected(
+                "whole_row",
+                "Select specific columns by name; '*' is only allowed as SELECT * or COUNT(*).",
+            )
+        if (
+            isinstance(node, exp.Column)
+            and not node.table
+            and node.name.lower() in relations
+            and not _is_output_alias(node)
+        ):
+            raise SqlRejected(
+                "whole_row",
+                f"'{node.name}' is a table, not a column. Select specific columns by name.",
+            )
+
+
+def _is_output_alias(column: exp.Column) -> bool:
+    """`ORDER BY total` where `total` is a SELECT-list alias of the enclosing query."""
+    select = column.find_ancestor(exp.Select)
+    if select is None:
+        return False
+    name = column.name.lower()
+    return any(isinstance(e, exp.Alias) and e.alias.lower() == name for e in select.expressions)
+
+
 def _apply_limit(stmt: exp.Expression, max_rows: int) -> tuple[exp.Expression, int]:
     """Ensure at most max_rows + 1 rows (the +1 detects truncation)."""
     cap = max_rows + 1
@@ -236,6 +316,7 @@ def validate_sql(sql: str, policy: SqlPolicy) -> ValidatedSql:
     # Re-check after qualification (defence in depth: qualify must not introduce anything).
     _check_shape(qualified)
     _check_functions(qualified)
+    _check_columns(qualified)
     limited, limit = _apply_limit(qualified, policy.max_rows)
     return ValidatedSql(
         sql=limited.sql(dialect=policy.dialect),
