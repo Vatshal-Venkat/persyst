@@ -76,7 +76,7 @@ The same rules apply everywhere: monochrome tokens only, 1px hairlines, 2px corn
 | **Destructive confirmations** | Modal = paper panel, hairline-strong border, no backdrop blur (backdrop = paper at 80% opacity). Type-to-confirm input. Destructive button = ink outline (still monochrome; danger is conveyed by copy, not colour). |
 | **Toasts / notices** | Top-centre hairline-strong box, role="status", fade + blur-in like the orb caption. |
 
-> **Colour rule consequence:** there is no red, green or amber anywhere, including status. Status is always shown with **orb fill states + words** (CONNECTED / DEGRADED / ERROR), which also helps accessibility. PRD §9 wireframes that imply coloured dots should be read this way.
+> **Colour rule consequence:** there is no red, green or amber anywhere, except one owner-approved exception (2026-12-01): **connection status** uses `--ok` (green) for connected / check passed and `--err` (red) for error / check failed, on the status orb and its status word only. Everything else stays monochrome (warnings, drafts and disabled sources keep the orb fill states). Status is still always shown with **orb fill + word** (CONNECTED / DEGRADED / ERROR), so it never relies on colour alone.
 
 ## A3b. Owner addition (2026-11-30): three.js, GSAP, Lenis
 

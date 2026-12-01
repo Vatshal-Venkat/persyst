@@ -3,10 +3,13 @@
 :root, :root[data-theme="dark"] {
   --paper:#000; --ink:#fff; --gray-1:#0d0d0d; --gray-2:#1f1f1f; --gray-3:#3a3a3a; --gray-4:#8a8a8a; --gray-5:#c4c4c4;
   --line:var(--gray-2); --line-strong:var(--gray-3); --muted:var(--gray-4); --orb:#fff; color-scheme:dark;
+  /* Status only (owner's exception to monochrome): connection OK / failed. */
+  --ok:#34d27b; --err:#ff5a52;
 }
 :root[data-theme="light"] {
   --paper:#fff; --ink:#000; --gray-1:#f6f6f6; --gray-2:#e6e6e6; --gray-3:#c9c9c9; --gray-4:#6b6b6b; --gray-5:#3b3b3b;
   --orb:#000; color-scheme:light;
+  --ok:#14853f; --err:#d92d20;
 }
 :root {
   --hairline:1px solid var(--line); --hairline-strong:1px solid var(--line-strong);

@@ -55,55 +55,112 @@ export interface Blob {
   x: number; // units of cluster height, centred on 0
   y: number;
   r: number;
+  s?: number; // stretch along the direction of travel (1 = round)
+  a?: number; // direction of travel, radians
 }
 
-const DROPLETS = 6;
-// Two out-of-sync sine rhythms per droplet so paths never repeat.
-const F1 = [0.73, 0.91, 0.67, 1.07, 0.83, 0.97];
-const F2 = [1.31, 1.17, 1.43, 1.21, 1.37, 1.13];
-const F3 = [0.41, 0.53, 0.37, 0.47, 0.59, 0.43];
-const PH = [0.0, 1.7, 3.1, 4.4, 2.2, 5.3];
-const SIZE = [0.062, 0.05, 0.068, 0.046, 0.058, 0.052];
+const LOBES = 4; // big overlapping lobes: together one amorphous, slowly reshaping body
+const DROPLETS = 2; // small drops that pinch off, drift away and melt back in
+/** Renderers size their buffers from this. */
+export const BLOB_COUNT = LOBES + DROPLETS;
+
+interface Part {
+  fa: number; // angular rhythm
+  fd: number; // distance rhythm
+  fr: number; // size rhythm
+  ph: number;
+  ph2: number;
+  dir: number; // orbit direction / speed
+  base: number;
+  size: number;
+}
+
+const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
 
 export class OrbPhysics {
   /** Current (gliding) parameters; tween these toward a mood's target. */
   readonly params: MoodParams;
   private t = 0;
   private angle = 0;
-  private noise = Array.from({ length: DROPLETS + 1 }, () => ({ x: 0, y: 0 }));
+  private noise = Array.from({ length: BLOB_COUNT }, () => ({ x: 0, y: 0 }));
+  private parts: Part[];
+  private prev: { x: number; y: number }[] | null = null;
+  private shape = Array.from({ length: BLOB_COUNT }, () => ({ s: 1, a: 0 }));
 
   constructor(mood: Mood = "idle", private random: () => number = Math.random) {
     this.params = { ...MOODS[mood] };
+    const r = () => this.random();
+    // Every orb gets its own rhythms, so the shape never repeats and no two orbs match.
+    this.parts = Array.from({ length: BLOB_COUNT }, (_, i) => {
+      const lobe = i < LOBES;
+      return {
+        fa: 0.25 + r() * 0.35,
+        fd: 0.35 + r() * 0.45,
+        fr: 0.3 + r() * 0.4,
+        ph: r() * Math.PI * 2,
+        ph2: r() * Math.PI * 2,
+        dir: (r() < 0.5 ? -1 : 1) * (0.5 + r() * 0.6),
+        base: ((i + r() * 0.6) * Math.PI * 2) / (lobe ? LOBES : DROPLETS),
+        size: lobe ? 0.085 + r() * 0.04 : 0.04 + r() * 0.022,
+      };
+    });
   }
 
   step(dt: number): Blob[] {
     const p = this.params;
     const d = Math.min(dt, 0.05);
-    this.t += d * (0.4 + p.speed * 2.2);
+    this.t += d * 1.95 * (0.5 + p.speed * 2.4); // 1.95x the original pace
     this.angle += d * p.spin * Math.PI * 2;
     const t = this.t;
 
-    const smooth = Math.sin(t * 1.6) * 0.5 + 0.5;
+    const smooth = Math.sin(t * 1.4) * 0.5 + 0.5;
     const heart = Math.pow(Math.max(0, Math.sin(t * 2.6)), 8);
     const pulse = p.pulse * ((1 - p.beat) * smooth + p.beat * heart);
 
     for (const n of this.noise) {
-      const k = p.jitter * 0.012;
+      const k = p.jitter * 0.01;
       n.x = n.x * 0.6 + (this.random() - 0.5) * k;
       n.y = n.y * 0.6 + (this.random() - 0.5) * k;
     }
 
-    const blobs: Blob[] = [{ x: this.noise[0]!.x, y: this.noise[0]!.y, r: 0.155 * p.core * (1 + pulse) }];
-    for (let i = 0; i < DROPLETS; i++) {
-      const theta = (i * Math.PI * 2) / DROPLETS + this.angle + 0.55 * Math.sin(t * F3[i]! + PH[i]!);
-      const dist =
-        p.spread * (0.25 + 0.085 * Math.sin(t * F1[i]! + PH[i]!) + 0.055 * Math.sin(t * F2[i]! + PH[(i + 2) % 6]!));
-      blobs.push({
-        x: Math.cos(theta) * dist + this.noise[i + 1]!.x,
-        y: Math.sin(theta) * dist + this.noise[i + 1]!.y,
-        r: SIZE[i]! * (1 + pulse * 1.6),
+    const blobs: Blob[] = this.parts.map((q, i) => {
+      const lobe = i < LOBES;
+      const theta = q.base + this.angle + t * q.dir * 0.45 + 0.8 * Math.sin(t * q.fa + q.ph);
+      let dist: number;
+      let size = q.size * p.core * (1 + pulse) * (1 + 0.18 * Math.sin(t * q.fr + q.ph2));
+      if (lobe) {
+        // Lobes stay overlapping (one body) but push the outline around.
+        dist = Math.min(1, p.spread) * (0.09 + 0.065 * Math.sin(t * q.fd + q.ph2));
+      } else {
+        // Drops rest inside the body, then now and then pinch off and drift out.
+        const away = Math.pow(Math.max(0, Math.sin(t * q.fd * 0.55 + q.ph2)), 2);
+        dist = p.spread * (0.08 + 0.26 * away);
+        size *= 1 - 0.3 * away;
+      }
+      return {
+        x: Math.cos(theta) * dist + this.noise[i]!.x,
+        y: Math.sin(theta) * dist + this.noise[i]!.y,
+        r: size,
+      };
+    });
+
+    // Gentle stretch along the direction of travel: liquid, not rigid.
+    if (this.prev && d > 0) {
+      blobs.forEach((b, i) => {
+        const q = this.prev![i]!;
+        const vx = (b.x - q.x) / d;
+        const vy = (b.y - q.y) / d;
+        const v = Math.hypot(vx, vy);
+        const sh = this.shape[i]!;
+        sh.s = lerp(sh.s, 1 + Math.min(v * 0.9, 0.4), 0.15);
+        if (v > 1e-4) sh.a = Math.atan2(vy, vx);
       });
     }
+    this.prev = blobs.map((b) => ({ x: b.x, y: b.y }));
+    blobs.forEach((b, i) => {
+      b.s = this.shape[i]!.s;
+      b.a = this.shape[i]!.a;
+    });
     return blobs;
   }
 }

@@ -3,6 +3,7 @@ import gsap from "gsap";
 import { useEffect, useRef, useState } from "react";
 
 import { chat } from "../../lib/api/endpoints";
+import { queryKind } from "../../lib/engines";
 import { cellText, integer, seconds } from "../../lib/format";
 import { prefersReducedMotion } from "../../lib/theme";
 import type { ExecutionView } from "../../routes/chat/state";
@@ -18,13 +19,18 @@ export function CodePanel({ executions }: { executions: ExecutionView[] }) {
       {executions.map((e) => (
         <div key={e.id}>
           <div className="detail-head">
-            <span className="micro">{e.sourceName}</span>
+            <span className="micro">
+              {queryKind(e.query) === "sql" ? "SQL" : "Request"} · {e.sourceName}
+            </span>
             {e.status === "rejected" && <Tag strong>Blocked</Tag>}
             {e.status === "error" && <Tag strong>Failed</Tag>}
             <span className="spacer" />
             {e.query && <CopyPill value={e.query} label="Copy" />}
           </div>
-          <pre className="code-box">{e.query || "—"}</pre>
+          {/* Plain monospace text for every kind (SQL, HTTP request, MCP tools/call, Mongo pipeline): no highlighting. */}
+          <pre className="code-box" data-kind={queryKind(e.query)}>
+            {e.query || "—"}
+          </pre>
           {e.errorMessage && <div className="detail-error">{e.errorMessage}</div>}
         </div>
       ))}

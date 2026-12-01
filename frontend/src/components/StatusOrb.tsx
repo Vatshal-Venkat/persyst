@@ -1,8 +1,8 @@
 import "./StatusOrb.css";
 
-export type OrbState = "up" | "degraded" | "down";
+export type OrbState = "up" | "degraded" | "down" | "error";
 
-/** 9px health orb. Also used for source health across the app (status is never colour). */
+/** 9px health orb, also used for source health. Green = connected, red = failed (the only colours). */
 export function StatusOrb({ state, label }: { state: OrbState; label?: string }) {
   return (
     <span className={`status-orb status-orb-${state}`} role="img" aria-label={label ?? `Status: ${state}`}>
@@ -14,6 +14,7 @@ export function StatusOrb({ state, label }: { state: OrbState; label?: string })
 export function sourceOrbState(status: string): OrbState {
   if (status === "connected") return "up";
   if (status === "draft") return "degraded";
+  if (status === "error") return "error";
   return "down";
 }
 

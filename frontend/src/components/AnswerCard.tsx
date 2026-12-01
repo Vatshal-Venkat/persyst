@@ -1,5 +1,6 @@
 import { motion } from "motion/react";
 
+import { queryLabel } from "../lib/engines";
 import { plural, seconds } from "../lib/format";
 import { Markdown } from "../lib/markdown";
 import { prefersReducedMotion } from "../lib/theme";
@@ -33,7 +34,7 @@ export function AnswerCard({ answer, onOption }: { answer: AnswerView; onOption?
 
   const items: DisclosureItem[] = [];
   if (answer.executions.length) {
-    items.push({ key: "query", label: "Query", count: answer.executions.length, panel: () => <CodePanel executions={answer.executions} /> });
+    items.push({ key: "query", label: queryLabel(answer.executions.map((e) => e.query)), count: answer.executions.length, panel: () => <CodePanel executions={answer.executions} /> });
   }
   if (ok.length) {
     items.push({ key: "table", label: "Table", count: plural(rowTotal, "row"), panel: () => <TablePanel executions={ok} /> });

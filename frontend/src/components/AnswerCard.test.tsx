@@ -52,7 +52,7 @@ describe("<AnswerCard>", () => {
     expect(screen.getByRole("columnheader", { name: "revenue" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /csv/i })).toHaveAttribute("href", "/api/v1/tool-executions/ex1/export.csv");
 
-    await userEvent.click(screen.getByRole("button", { name: /query/i }));
+    await userEvent.click(screen.getByRole("button", { name: /^sql/i }));
     expect(await screen.findByText(/SELECT COUNT/)).toBeInTheDocument();
   });
 
@@ -79,7 +79,7 @@ describe("<AnswerCard>", () => {
       />,
     );
     expect(screen.queryByRole("button", { name: /table/i })).toBeNull();
-    await userEvent.click(screen.getByRole("button", { name: /query/i }));
+    await userEvent.click(screen.getByRole("button", { name: /^sql/i }));
     expect(await screen.findByText("Blocked")).toBeInTheDocument();
     expect(screen.getByText("Only read-only SELECT queries are allowed.")).toBeInTheDocument();
   });

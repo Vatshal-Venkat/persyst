@@ -69,6 +69,68 @@
   height: 30px;
   font-size: 12.5px;
 }
+.tree-group-hint {
+  margin: 6px 0 0 24px;
+  font-size: 12.5px;
+}
+.tree-op-path {
+  display: inline-block;
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+}
+.tree-inline {
+  padding: 0 0 12px 48px;
+  font-size: 12.5px;
+}
+.tree-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius);
+  font-size: 13px;
+  color: var(--gray-5);
+}
+.tree-confirm p {
+  margin: 0;
+}
+.tree-confirm strong {
+  font-weight: 500;
+  color: var(--ink);
+}
+.tree-source-desc {
+  margin: 0 0 12px;
+  font-size: 13px;
+  color: var(--gray-5);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-width: 720px;
+}
+.tree-detail > .notice {
+  margin-bottom: 12px;
+}
+.tree-verbatim {
+  margin: 0 0 12px;
+}
+.tree-verbatim .micro {
+  margin-bottom: 6px;
+}
+.tree-code {
+  margin: 0;
+  padding: 10px 12px;
+  max-height: 280px;
+  overflow: auto;
+  border: var(--hairline);
+  border-radius: var(--radius);
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre;
+  color: var(--gray-5);
+}
 .tree-footer {
   display: flex;
   align-items: center;
@@ -82,8 +144,12 @@
   padding-bottom: 12px;
 }
 @media (max-width: 720px) {
-  .tree-detail {
+  .tree-detail,
+  .tree-inline {
     padding-left: 8px;
+  }
+  .tree-row-main {
+    flex-wrap: wrap;
   }
   .tree-detail-fields {
     grid-template-columns: 1fr;

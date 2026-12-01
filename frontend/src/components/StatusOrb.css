@@ -8,7 +8,8 @@
   border: 1px solid var(--ink);
 }
 .status-orb-up {
-  background: var(--ink);
+  background: var(--ok);
+  border-color: var(--ok);
   animation: status-breathe 3.2s var(--ease-in-out) infinite;
 }
 .status-orb-degraded {
@@ -19,11 +20,15 @@
   background: transparent;
   border-color: var(--muted);
 }
+.status-orb-error {
+  background: var(--err);
+  border-color: var(--err);
+}
 .status-orb-ripple {
   position: absolute;
   inset: -1px;
   border-radius: 50%;
-  border: 1px solid var(--ink);
+  border: 1px solid var(--ok);
   animation: status-ripple 3.2s var(--ease) infinite;
 }
 @keyframes status-breathe {
@@ -44,4 +49,10 @@
     transform: scale(3.2);
     opacity: 0;
   }
+}
+.status-word-connected {
+  color: var(--ok);
+}
+.status-word-error {
+  color: var(--err);
 }

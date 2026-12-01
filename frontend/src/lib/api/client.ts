@@ -64,7 +64,9 @@ export async function parseError(res: Response): Promise<ApiError> {
 
 export async function rawRequest(method: string, path: string, body?: unknown, opts: Options = {}): Promise<Response> {
   const headers: Record<string, string> = { Accept: opts.accept ?? "application/json" };
-  if (body !== undefined) headers["Content-Type"] = "application/json";
+  // FormData (file uploads): the browser sets multipart Content-Type with its boundary.
+  const isForm = typeof FormData !== "undefined" && body instanceof FormData;
+  if (body !== undefined && !isForm) headers["Content-Type"] = "application/json";
   if (method !== "GET" && method !== "HEAD") {
     const token = readCookie(opts.csrfCookie ?? "persyst_csrf");
     if (token) headers["X-CSRF-Token"] = token;
@@ -73,7 +75,7 @@ export async function rawRequest(method: string, path: string, body?: unknown, o
     method,
     headers,
     credentials: "same-origin",
-    body: body === undefined ? undefined : JSON.stringify(body),
+    body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
     signal: opts.signal,
   };
   let res = await fetch(`${API_BASE}${path}`, init);

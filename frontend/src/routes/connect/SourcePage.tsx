@@ -1,24 +1,42 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 
 import { AccessEditor } from "../../components/AccessEditor";
 import { DataTree } from "../../components/DataTree";
+import { FilesPanel } from "../../components/FilesPanel";
 import { coerceValues, SchemaForm } from "../../components/SchemaForm";
 import { SOURCE_STATUS_LABEL, StatusOrb, sourceOrbState } from "../../components/StatusOrb";
 import { TestChecklist } from "../../components/TestChecklist";
 import { Button, ErrorNote, Field, Loading, Modal, Notice, Tabs, TextInput } from "../../components/ui/ui";
 import { ApiError } from "../../lib/api/client";
 import { catalog as catalogApi, sources } from "../../lib/api/endpoints";
-import type { JsonSchema, Source } from "../../lib/api/types";
+import type { JsonSchema, Schema, Source } from "../../lib/api/types";
+import { authHiddenFields, engineCopy, omitKeys } from "../../lib/engines";
 import { relativeTime } from "../../lib/format";
-import { useResource } from "../../lib/useResource";
+import { useResource, type Resource } from "../../lib/useResource";
 
-type Tab = "overview" | "data" | "access" | "settings";
+type Tab = "overview" | "files" | "data" | "access" | "settings";
+
+/** Config values as short text: lists of objects become counts, pasted documents a size. */
+export function configText(v: unknown): string {
+  if (v === null || v === undefined || v === "") return "—";
+  if (Array.isArray(v)) {
+    if (!v.length) return "—";
+    return v.every((x) => typeof x !== "object") ? v.join(", ") : `${v.length} defined`;
+  }
+  if (typeof v === "object") {
+    const keys = Object.keys(v as object);
+    return keys.length ? keys.join(", ") : "—";
+  }
+  const s = String(v);
+  return s.length > 120 ? `${s.slice(0, 60)}… (${s.length.toLocaleString()} characters)` : s;
+}
 
 export function SourcePage() {
   const { sourceId = "" } = useParams();
   const navigate = useNavigate();
   const source = useResource(() => sources.get(sourceId), [sourceId]);
+  const schema = useResource(() => sources.schema(sourceId), [sourceId]);
   const cat = useResource(() => catalogApi.get(), []);
   const [tab, setTab] = useState<Tab>("overview");
   const [busy, setBusy] = useState<string | null>(null);
@@ -48,6 +66,10 @@ export function SourcePage() {
   const s = source.data;
   if (!s) return <Loading />;
   const entry = cat.data?.entries.find((e) => e.id === s.preset_id);
+  const isFiles = s.engine === "files";
+  const copy = engineCopy(s.engine);
+  const reviewCount = schema.data?.objects.filter((o) => o.needs_review).length ?? 0;
+  const hasSecrets = Object.keys((entry?.secret_schema as JsonSchema | null)?.properties ?? {}).length > 0;
 
   return (
     <>
@@ -59,7 +81,9 @@ export function SourcePage() {
             <h1 className="page-title">{s.name}</h1>
           </div>
           <p className="page-subtitle">
-            {SOURCE_STATUS_LABEL[s.status]} · {s.exposed_count} exposed
+            <span className={`status-word status-word-${s.status}`}>{SOURCE_STATUS_LABEL[s.status]}</span> ·{" "}
+            {s.exposed_count} exposed
+            {reviewCount ? ` · ${reviewCount} need${reviewCount === 1 ? "s" : ""} review` : ""}
             {s.schema_synced_at ? ` · synced ${relativeTime(s.schema_synced_at)}` : ""}
           </p>
         </div>
@@ -71,11 +95,12 @@ export function SourcePage() {
               void run("test", async () => {
                 const r = await sources.test(s.id);
                 source.setData(r.source);
+                void schema.reload();
                 setTab("overview");
               })
             }
           >
-            Test connection
+            {isFiles ? "Check files" : "Test connection"}
           </Button>
           {s.status === "disabled" ? (
             <Button busy={busy === "enable"} onClick={() => void run("enable", async () => source.setData(await sources.enable(s.id)))}>
@@ -89,6 +114,19 @@ export function SourcePage() {
         </div>
       </div>
 
+      {reviewCount > 0 && tab !== "data" && (
+        <div style={{ marginTop: 16 }}>
+          <Notice tone="warning">
+            <span>
+              {reviewCount === 1 ? "1 exposed item has" : `${reviewCount} exposed items have`} changed at the source since you enabled{" "}
+              {reviewCount === 1 ? "it" : "them"}. The AI can't use {reviewCount === 1 ? "it" : "them"} until you review and save.{" "}
+            </span>
+            <button type="button" className="link-btn" onClick={() => setTab("data")}>
+              Review now
+            </button>
+          </Notice>
+        </div>
+      )}
       {error && (
         <div style={{ marginTop: 16 }}>
           <ErrorNote error={error} />
@@ -107,7 +145,8 @@ export function SourcePage() {
           onChange={setTab}
           tabs={[
             { value: "overview", label: "Overview" },
-            { value: "data", label: "Data" },
+            ...(isFiles ? [{ value: "files" as const, label: "Files" }] : []),
+            { value: "data", label: reviewCount ? `${copy.dataTab} · ${reviewCount} to review` : copy.dataTab },
             { value: "access", label: "Access" },
             { value: "settings", label: "Settings" },
           ]}
@@ -120,25 +159,52 @@ export function SourcePage() {
           {s.last_test ? (
             <div className="gap-16" style={{ marginTop: 16 }}>
               <div className="section-title">Last test {s.last_tested_at ? `· ${relativeTime(s.last_tested_at)}` : ""}</div>
-              <TestChecklist report={s.last_test} running={busy === "test"} />
+              <TestChecklist report={s.last_test} running={busy === "test"} engine={s.engine} />
             </div>
           ) : (
-            <Notice>Not tested yet. Test the connection to discover tables.</Notice>
+            <Notice>{isFiles ? "No files yet. Upload a CSV or Excel file on the Files tab." : `Not tested yet. Test the connection to discover ${copy.objects}.`}</Notice>
           )}
-          <dl className="kv" style={{ marginTop: 28 }}>
-            {Object.entries(s.config).map(([k, v]) => (
-              <div key={k} style={{ display: "contents" }}>
-                <dt>{k}</dt>
-                <dd className="mono">{Array.isArray(v) ? v.join(", ") || "—" : String(v ?? "—")}</dd>
-              </div>
-            ))}
-            <dt>credentials</dt>
-            <dd className="muted">{s.secret_fields.length ? "Stored encrypted (never shown)" : "Missing"}</dd>
-          </dl>
+          {(Object.keys(s.config).length > 0 || hasSecrets) && (
+            <dl className="kv" style={{ marginTop: 28 }}>
+              {Object.entries(s.config).map(([k, v]) => (
+                <div key={k} style={{ display: "contents" }}>
+                  <dt>{k.replace(/_/g, " ")}</dt>
+                  <dd className="mono">{configText(v)}</dd>
+                </div>
+              ))}
+              {hasSecrets && (
+                <>
+                  <dt>credentials</dt>
+                  <dd className="muted">{s.secret_fields.length ? "Stored encrypted (never shown)" : "None stored"}</dd>
+                </>
+              )}
+            </dl>
+          )}
         </div>
       )}
 
-      {tab === "data" && <DataTab sourceId={s.id} connected={s.status === "connected"} onSaved={() => void source.reload()} />}
+      {tab === "files" && isFiles && (
+        <div className="section" style={{ maxWidth: 760 }}>
+          <FilesPanel
+            sourceId={s.id}
+            onChanged={() => {
+              void source.reload();
+              void schema.reload();
+            }}
+          />
+        </div>
+      )}
+
+      {tab === "data" && (
+        <DataTab
+          sourceId={s.id}
+          engine={s.engine}
+          schema={schema}
+          connected={s.status === "connected"}
+          onSaved={() => void source.reload()}
+          onFiles={isFiles ? () => setTab("files") : undefined}
+        />
+      )}
 
       {tab === "access" && <AccessTab sourceId={s.id} />}
 
@@ -158,12 +224,26 @@ export function SourcePage() {
   );
 }
 
-function DataTab({ sourceId, connected, onSaved }: { sourceId: string; connected: boolean; onSaved: () => void }) {
-  const schema = useResource(() => sources.schema(sourceId), [sourceId]);
+function DataTab({
+  sourceId,
+  engine,
+  schema,
+  connected,
+  onSaved,
+  onFiles,
+}: {
+  sourceId: string;
+  engine: string;
+  schema: Resource<Schema>;
+  connected: boolean;
+  onSaved: () => void;
+  onFiles?: () => void;
+}) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<ApiError>();
   const [saved, setSaved] = useState(false);
   const [version, setVersion] = useState(0);
+  const copy = engineCopy(engine);
 
   const act = async (key: string, fn: () => Promise<void>) => {
     setBusy(key);
@@ -178,15 +258,16 @@ function DataTab({ sourceId, connected, onSaved }: { sourceId: string; connected
     }
   };
 
-  if (!schema.data) return <Loading />;
+  if (!schema.data) return schema.error ? <ErrorNote error={schema.error} /> : <Loading />;
   return (
     <div className="section">
       <div className="section-head">
         <span className="muted" style={{ fontSize: 13 }}>
-          {schema.data.synced_at ? `Schema synced ${relativeTime(schema.data.synced_at)}` : "Not synced yet"}
+          {schema.data.synced_at ? `Synced ${relativeTime(schema.data.synced_at)}` : "Not synced yet"}
           {schema.data.truncated ? " · showing the first 2,000 objects" : ""}
         </span>
         <span className="spacer" />
+        {onFiles && <Button onClick={onFiles}>Manage files</Button>}
         <Button
           busy={busy === "refresh"}
           disabled={!connected}
@@ -197,25 +278,27 @@ function DataTab({ sourceId, connected, onSaved }: { sourceId: string; connected
             })
           }
         >
-          Refresh schema
+          Refresh
         </Button>
       </div>
-      <ErrorNote error={error} />
+      <ErrorNote error={error && !error.fields.length ? error : null} />
       {saved && (
         <div style={{ marginBottom: 12 }}>
           <Notice>Saved. The AI now sees exactly what's selected.</Notice>
         </div>
       )}
       {schema.data.objects.length === 0 ? (
-        <Notice>No tables discovered yet. Test the connection first.</Notice>
+        <Notice>{copy.empty}</Notice>
       ) : (
         <DataTree
           key={`${schema.data.version}-${version}`}
           schema={schema.data}
           saving={busy === "save"}
+          error={error}
           onSave={(exposure) =>
             void act("save", async () => {
               schema.setData(await sources.setExposure(sourceId, exposure));
+              setVersion((v) => v + 1);
               setSaved(true);
               onSaved();
             })
@@ -277,6 +360,7 @@ function SettingsTab({
   const [busy, setBusy] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [typed, setTyped] = useState("");
+  const hidden = useMemo(() => authHiddenFields(config), [config]);
 
   const save = async () => {
     setBusy(true);
@@ -285,10 +369,10 @@ function SettingsTab({
       let updated = await sources.update(source.id, {
         name: name.trim(),
         description: description.trim() || null,
-        config: coerceValues(configSchema, config),
+        config: omitKeys(coerceValues(configSchema, config), hidden.config),
       });
-      const sec = coerceValues(secretSchema, secret);
-      const replacing = Object.values(sec).some((v) => v !== "" && v !== undefined);
+      const sec = omitKeys(coerceValues(secretSchema, secret), hidden.secret);
+      const replacing = Object.values(sec).some((v) => v !== "" && v !== undefined && v !== null);
       if (replacing) updated = await sources.replaceSecret(source.id, sec);
       setSecret({});
       onSaved(updated, updated.status === "draft" ? "Saved. Connection details changed, so test the connection again." : "Saved.");
@@ -312,10 +396,19 @@ function SettingsTab({
           </Field>
         </div>
         {configSchema && (
-          <SchemaForm schema={configSchema} values={config} onChange={setConfig} error={error} errorPrefix="config" idPrefix="set-cfg" />
+          <SchemaForm schema={configSchema} values={config} onChange={setConfig} error={error} errorPrefix="config" idPrefix="set-cfg" hidden={hidden.config} />
         )}
         {secretSchema && (
-          <SchemaForm schema={secretSchema} values={secret} onChange={setSecret} error={error} errorPrefix="secret" idPrefix="set-sec" keepSecrets />
+          <SchemaForm
+            schema={secretSchema}
+            values={secret}
+            onChange={setSecret}
+            error={error}
+            errorPrefix="secret"
+            idPrefix="set-sec"
+            keepSecrets
+            hidden={hidden.secret}
+          />
         )}
         <div className="actions">
           <Button variant="primary" busy={busy} onClick={() => void save()}>
@@ -327,7 +420,8 @@ function SettingsTab({
       <div className="section" style={{ marginTop: 40, borderTop: "var(--hairline)" }}>
         <div className="section-title">Delete source</div>
         <p className="muted" style={{ fontSize: 13, margin: "8px 0 14px" }}>
-          Removes the connection, its stored credentials and what's exposed. Past answers keep their results.
+          Removes the connection, its stored credentials{source.engine === "files" ? ", uploaded files" : ""} and what's exposed. Past answers keep
+          their results.
         </p>
         <Button variant="danger" onClick={() => setConfirmOpen(true)}>
           Delete {source.name}

@@ -8,7 +8,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { cssVar, prefersReducedMotion } from "../../lib/theme";
 import type { MetaballRenderer } from "./MetaballRenderer";
-import { MOODS, OrbPhysics, type Blob, type Mood } from "./moods";
+import { BLOB_COUNT, MOODS, OrbPhysics, type Blob, type Mood } from "./moods";
 import "./ThinkingOrbs.css";
 import { webglAvailable } from "./webgl";
 
@@ -41,7 +41,7 @@ export function ThinkingOrbs({
   const physics = useMemo(() => new OrbPhysics(mood), []); // eslint-disable-line react-hooks/exhaustive-deps
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
-  const circlesRef = useRef<(SVGCircleElement | null)[]>([]);
+  const circlesRef = useRef<(SVGEllipseElement | null)[]>([]);
   const reduced = useMemo(() => prefersReducedMotion(), []);
   // SVG draws immediately; the WebGL renderer takes over once three.js has loaded.
   const [gl, setGl] = useState<RendererModule | null>(null);
@@ -85,9 +85,14 @@ export function ThinkingOrbs({
       blobs.forEach((b, i) => {
         const c = circlesRef.current[i];
         if (!c) return;
-        c.setAttribute("cx", String(w / 2 + b.x / scale));
-        c.setAttribute("cy", String(h / 2 + b.y / scale));
-        c.setAttribute("r", String(b.r / scale));
+        const cx = w / 2 + b.x / scale;
+        const cy = h / 2 + b.y / scale;
+        const st = Math.max(1, b.s ?? 1);
+        c.setAttribute("cx", String(cx));
+        c.setAttribute("cy", String(cy));
+        c.setAttribute("rx", String((b.r * st) / scale));
+        c.setAttribute("ry", String(b.r / Math.sqrt(st) / scale));
+        c.setAttribute("transform", `rotate(${((b.a ?? 0) * 180) / Math.PI} ${cx} ${cy})`);
       });
     };
     const draw = (blobs: Blob[]) => (renderer ? renderer.render(blobs) : drawSvg(blobs));
@@ -144,15 +149,16 @@ export function ThinkingOrbs({
               </filter>
             </defs>
             <g filter={`url(#goo-${size})`} fill="currentColor">
-              {Array.from({ length: 7 }, (_, i) => (
-                <circle
+              {Array.from({ length: BLOB_COUNT }, (_, i) => (
+                <ellipse
                   key={i}
                   ref={(el) => {
                     circlesRef.current[i] = el;
                   }}
                   cx={w / 2}
                   cy={h / 2}
-                  r={i === 0 ? h * 0.155 : 0}
+                  rx={i === 0 ? h * 0.135 : 0}
+                  ry={i === 0 ? h * 0.135 : 0}
                 />
               ))}
             </g>

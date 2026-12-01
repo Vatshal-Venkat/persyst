@@ -74,6 +74,17 @@ export const sources = {
   remove: (id: string) => http.del(`/sources/${id}`),
 };
 
+/** Uploaded tables of a CSV / Excel source (engine "files"). */
+export const files = {
+  list: (sourceId: string) => http.get<T.SourceFile[]>(`/sources/${sourceId}/files`),
+  upload: (sourceId: string, file: File) => {
+    const form = new FormData();
+    form.append("file", file, file.name);
+    return http.post<T.SourceFile[]>(`/sources/${sourceId}/files`, form);
+  },
+  remove: (sourceId: string, fileId: string) => http.del(`/sources/${sourceId}/files/${fileId}`),
+};
+
 export const requests = {
   list: () => http.get<T.ConnectorRequest[]>("/connector-requests"),
   create: (body: { tool_name: string; docs_url?: string | null; use_case?: string | null; urgency: "low" | "normal" | "high"; using_workaround: boolean }) =>

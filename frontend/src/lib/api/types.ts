@@ -24,6 +24,7 @@ export type SchemaColumn = S["ColumnOut"];
 export type ExposureIn = S["ExposureIn"];
 export type ExposureItem = S["ExposureItemIn"];
 export type Access = S["AccessOut"];
+export type SourceFile = S["FileOut"];
 
 export type ConnectorRequest = S["RequestOut"];
 export type Notifications = S["NotificationsOut"];
@@ -50,17 +51,27 @@ export interface JsonSchemaProp {
   default?: unknown;
   enum?: string[];
   format?: string;
+  pattern?: string;
   writeOnly?: boolean;
   minimum?: number;
   maximum?: number;
   minLength?: number;
   maxLength?: number;
-  items?: { type?: string };
+  maxItems?: number;
+  /** Pydantic renders `X | None` as anyOf [X, null]. */
+  anyOf?: JsonSchemaProp[];
+  $ref?: string;
+  items?: JsonSchemaProp;
+  properties?: Record<string, JsonSchemaProp>;
+  required?: string[];
+  additionalProperties?: boolean | JsonSchemaProp;
   ui?: { group?: string; widget?: string; placeholder?: string };
 }
 export interface JsonSchema {
   type?: string;
   title?: string;
+  description?: string;
   properties?: Record<string, JsonSchemaProp>;
   required?: string[];
+  $defs?: Record<string, JsonSchemaProp>;
 }

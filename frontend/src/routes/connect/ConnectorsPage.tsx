@@ -32,7 +32,7 @@ export function ConnectorsPage() {
       <ErrorNote error={list.error} />
       {list.data?.length === 0 && (
         <Empty title="No connectors yet">
-          Connect a database to start asking questions. <Link to="/connect/new">Browse the catalog</Link>
+          Connect a database, a tool like Jira or GitHub, an API or a spreadsheet to start asking questions. <Link to="/connect/new">Browse the catalog</Link>
         </Empty>
       )}
       {list.data?.map((s) => (
@@ -41,7 +41,7 @@ export function ConnectorsPage() {
           <span>{s.name}</span>
           <span className="muted hide-sm">{presetName(s.preset_id)}</span>
           <span className="muted hide-sm">{s.description ?? ""}</span>
-          <span className="micro" style={{ color: s.status === "connected" ? "var(--ink)" : undefined }}>
+          <span className="micro" style={{ color: s.status === "connected" ? "var(--ok)" : s.status === "error" ? "var(--err)" : undefined }}>
             {SOURCE_STATUS_LABEL[s.status] ?? s.status}
           </span>
         </Link>

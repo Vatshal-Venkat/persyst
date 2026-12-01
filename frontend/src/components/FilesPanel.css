@@ -1,0 +1,43 @@
+.files > * + * {
+  margin-top: 16px;
+}
+.files-drop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 22px 20px;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius);
+  transition: border-color var(--t-fast) var(--ease);
+}
+.files-drop.is-drag {
+  border-color: var(--ink);
+}
+.files-drop > div {
+  flex: 1 1 280px;
+  min-width: 0;
+}
+.files-drop-title {
+  font-size: 14px;
+}
+.files-drop.is-busy .files-drop-title::after {
+  content: "...";
+  animation: orbs-dot 1.2s infinite;
+}
+.files-drop-sub {
+  margin-top: 4px;
+  font-size: 12.5px;
+  max-width: 520px;
+}
+.files .hairline-table .num {
+  text-align: right;
+}
+.files .hairline-table td.mono {
+  font-family: var(--mono);
+  font-size: 13px;
+}
+.files-empty {
+  font-size: 13px;
+}

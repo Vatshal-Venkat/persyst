@@ -98,6 +98,15 @@
 .spacer {
   flex: 1;
 }
+/* A button that reads like a link (same hairline underline as <a>). */
+.link-btn {
+  color: var(--ink);
+  border-bottom: var(--hairline-strong);
+  transition: border-color var(--t-fast) var(--ease);
+}
+.link-btn:hover {
+  border-bottom-color: var(--ink);
+}
 .gap-24 > * + * {
   margin-top: 24px;
 }

@@ -45,13 +45,18 @@
   border: 1px solid var(--ink);
 }
 .checklist-passed .checklist-orb {
-  background: var(--ink);
+  background: var(--ok);
+  border-color: var(--ok);
+}
+.checklist-passed .checklist-status {
+  color: var(--ok);
 }
 .checklist-warning .checklist-orb {
   background: linear-gradient(90deg, var(--ink) 50%, transparent 50%);
 }
 .checklist-failed .checklist-orb {
-  border-style: dashed;
+  background: var(--err);
+  border-color: var(--err);
 }
 .checklist-skipped .checklist-orb {
   border-color: var(--muted);
@@ -66,7 +71,9 @@
 .checklist-running .checklist-label {
   color: var(--muted);
 }
-.checklist-failed .checklist-status,
 .checklist-warning .checklist-status {
   color: var(--ink);
+}
+.checklist-failed .checklist-status {
+  color: var(--err);
 }

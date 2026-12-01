@@ -26,7 +26,12 @@ Notes for Claude (and humans) working in this repo. Keep this file short and cur
   - SSE streaming, conversations, result rows encrypted at rest, paging and CSV export (formula-injection safe), usage/quota/rate limits.
   - LLM behind `app/llm/base.LLMProvider`: OpenAI Chat Completions adapter, `ScriptedProvider` for tests.
   - 197 tests green. Real-model chat not exercised yet (no API key on this machine).
-- **Next candidates:** M3 (REST engine + Jira/GitHub presets, MCP engine, Mongo, CSV upload), background worker (health checks, schema sync), nightly real-model eval set.
+- **Backend M3 done (2026-12-01):** universal connectors.
+  - Engines: `rest` (presets `jira`, `github`, `custom-rest` with OpenAPI import + manual endpoints), `mcp` (Streamable HTTP; `custom-mcp`, `github-mcp`), `document` (`mongodb`, `mongodb-atlas`), `files` (`file-upload`: CSV/XLSX → Parquet → DuckDB).
+  - Shared core: `sdk.ToolEngine` / `SqlQueryEngine`, `guards/http.py` (SSRF-guarded httpx: pinned IP, no redirects, size cap), `guards/args.py` (JSON Schema check of every model tool call), preset `spec` / `field_labels` / `required_fields`, exposure `fingerprint` + `confirm` (drift gate for MCP tools and confirmed objects).
+  - Chat: OpenAI **Responses API** provider (`app/llm/openai_responses.py`, `store=false`, encrypted reasoning replayed between tool rounds); model `gpt-6.2-sol`. Chat Completions adapter kept behind `PERSYST_OPENAI_API_STYLE=chat_completions`.
+  - 587 tests green. MongoDB is fake-client tested only (no server locally).
+- **Next candidates:** background worker (health checks, schema sync), nightly real-model eval set, pool manager, S3 file store.
 - **Frontend built (2026-11-30):** `frontend/` Vite + React 19 SPA per FRONTEND_LOOK.md.
   - Covers every flow: auth, chat (SSE), and Connect (catalog, wizard, source detail, requests, people, usage, audit), plus the platform console.
   - three.js metaball orbs (lazy-loaded, SVG fallback), GSAP, Lenis.
@@ -109,7 +114,10 @@ Backend conventions learned in M0:
 - Never call a customer system inside an open DB transaction: load and decrypt, `commit()`, do network I/O, then re-read with `populate_existing=True` and write.
 - Chat streams from its own DB session inside the generator; never use the request-scoped session in a StreamingResponse. Tool executions and usage are committed one at a time via `DbRecorder`.
 - SSE events: `message`, `notice`, `step{phase}`, `understood_as`, `delta`, `tool_started`, `tool_result`, `tool_error`, `clarify`, `done`, `error`. Step phases map to orb moods in FRONTEND_LOOK.md A2.
-- Chat needs `PERSYST_OPENAI_API_KEY` and `PERSYST_LLM_MODEL_PRIMARY`; without them the API answers 503 `llm_not_configured`.
+- Chat needs `PERSYST_OPENAI_API_KEY` and `PERSYST_LLM_MODEL_PRIMARY` (note the `PERSYST_` prefix; a plain `OPENAI_API_KEY` is ignored); without them the API answers 503 `llm_not_configured`. Current OpenAI models only do tool calling via the Responses API (the default style).
+- If `dev_db.py` fails with "connection refused" or a `pg_ctl` timeout, a previous dev Postgres died uncleanly: a stale `postmaster.pid` in the data dir points at a dead process, and recovery can take longer than pg_ctl's 10s wait. Move the stale pid file aside, re-run, and stop with `dev_db.py --stop` next time.
+- Non-SQL engines implement `sdk.ToolEngine` (`build_tools` + `call_tool`); chat validates args against the tool's JSON Schema before the engine runs, and engines enforce scope (exposed repos/projects/collections) themselves. All customer HTTP goes through `guards.http.guarded_client`.
+- MCP tools and objects needing confirmation are only offered while the exposure's `fingerprint` matches the current snapshot; a changed tool shows `needs_review` until the admin re-saves.
 - New connector: write a preset YAML (startup validation fails fast on mistakes). New engine: implement `connectors.sdk.Engine` and register it in `connectors/engines/__init__.py`.
 - Login and lookup forms take plain strings for email. Only registration and invite fields use `EmailStr`, which rejects reserved TLDs like `.local`/`.test`.
 - `scripts/create_platform_admin.py` creates staff logins.

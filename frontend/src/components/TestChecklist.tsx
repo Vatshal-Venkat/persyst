@@ -1,19 +1,13 @@
 import type { TestReport } from "../lib/api/types";
+import { PENDING_STAGES } from "../lib/engines";
 import "./TestChecklist.css";
-
-const PENDING = [
-  { key: "network", label: "Host reachable" },
-  { key: "tls", label: "Encrypted connection" },
-  { key: "auth", label: "Signed in" },
-  { key: "privileges", label: "Read-only access" },
-  { key: "metadata", label: "Tables visible" },
-];
 
 const WORD: Record<string, string> = { passed: "Passed", warning: "Warning", failed: "Failed", skipped: "Skipped" };
 
 /** Staged connection test: orb fill states + words, never colour. */
-export function TestChecklist({ report, running }: { report?: TestReport | null; running: boolean }) {
-  const stages = running || !report ? PENDING.map((s) => ({ ...s, status: "running", detail: null })) : report.stages;
+export function TestChecklist({ report, running, engine = "sql" }: { report?: TestReport | null; running: boolean; engine?: string }) {
+  const pending = PENDING_STAGES[engine] ?? PENDING_STAGES.sql!;
+  const stages = running || !report ? pending.map((s) => ({ ...s, status: "running", detail: null })) : report.stages;
   return (
     <ul className={`checklist${running ? " is-running" : ""}`} aria-live="polite">
       {stages.map((s) => (
