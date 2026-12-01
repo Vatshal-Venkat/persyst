@@ -33,7 +33,7 @@ TABLES = (
     "tenants, users, invitations, auth_sessions, password_resets, audit_events, tenant_keys, "
     "data_sources, schema_snapshots, exposure_objects, source_access, connector_requests, "
     "connector_request_groups, notifications, platform_admins, conversations, messages, "
-    "tool_executions, llm_usage"
+    "tool_executions, llm_usage, source_files"
 )
 STRONG_PASSWORD = "correct-horse-battery-staple"
 TEST_MASTER_KEY = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="  # bytes 0..31, tests only

@@ -286,8 +286,8 @@ async def test_name_unique_and_presets(client: AsyncClient, customer_db: Custome
     dup = await client.post(f"{API}/sources", json=pg_payload(customer_db))
     assert dup.status_code == 409 and dup.json()["error"]["code"] == "name_taken"
 
-    soon = pg_payload(customer_db, name="Jira")
-    soon["preset_id"] = "jira"
+    soon = pg_payload(customer_db, name="Confluence")
+    soon["preset_id"] = "confluence"
     assert (await client.post(f"{API}/sources", json=soon)).json()["error"][
         "code"
     ] == "connector_coming_soon"

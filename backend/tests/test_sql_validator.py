@@ -182,3 +182,58 @@ def test_error_messages_help_the_llm() -> None:
     with pytest.raises(SqlRejected) as info:
         validate_sql("SELECT * FROM refunds", PG)
     assert "public.customers" in info.value.message and "public.orders" in info.value.message
+
+
+# ---------------------------------------------------------------- whole-row / nameless access
+# Hidden columns are enforced by name. These constructs reach every column without naming
+# one, so they must be refused (security review 2026-12-01).
+
+DUCK = SqlPolicy(
+    dialect="duckdb",
+    default_namespace="main",
+    tables={"main.sales": ("id", "amount")},  # 'ssn' exists but is hidden
+    max_rows=100,
+)
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT c FROM customers c",
+        "SELECT row_to_json(c) FROM customers c",
+        "SELECT to_jsonb(customers.*) FROM customers",
+        "SELECT (c).* FROM customers c",
+        "SELECT (c).email FROM customers c",
+        "SELECT json_agg(c) FROM customers c",
+        "SELECT ROW(c.*) FROM customers c",
+        "SELECT x FROM (SELECT id FROM customers) x",
+        "WITH x AS (SELECT id FROM customers) SELECT x FROM x",
+        "SELECT id FROM customers c WHERE c IS NOT NULL",
+    ],
+)
+def test_postgres_whole_row_references_rejected(sql: str) -> None:
+    assert rejected(sql) == "whole_row"
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT COLUMNS(*) FROM sales",
+        "SELECT COLUMNS('ss.*') FROM sales",
+        "SELECT * FROM (SUMMARIZE sales)",
+        "SELECT sales FROM sales",
+        "SELECT to_json(sales) FROM sales",
+        "SELECT #3 FROM sales",
+        "SELECT max(sales) FROM sales",
+    ],
+)
+def test_duckdb_nameless_column_access_rejected(sql: str) -> None:
+    assert rejected(sql, DUCK) in ("whole_row", "column_not_named")
+
+
+def test_named_access_still_works() -> None:
+    ok("SELECT amount AS orders FROM orders ORDER BY orders")  # alias shares a table name
+    ok("SELECT count(*) FROM customers")
+    ok("SELECT c.* FROM customers c")  # expanded to visible columns only
+    assert "ssn" not in ok("SELECT * FROM sales", DUCK)
+    ok("SELECT id, amount FROM sales ORDER BY 1", DUCK)

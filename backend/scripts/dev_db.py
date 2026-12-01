@@ -24,7 +24,12 @@ from app.db.bootstrap import bootstrap_database
 
 BACKEND = Path(__file__).resolve().parents[1]
 ENV_FILE = BACKEND / ".env"
-DATA_DIR = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "persyst" / "devdb"
+# PERSYST_DEVDB_DIR lets you start a fresh database if the old one is locked by leftover processes.
+DATA_DIR = (
+    Path(os.environ["PERSYST_DEVDB_DIR"])
+    if os.environ.get("PERSYST_DEVDB_DIR")
+    else Path(os.environ.get("LOCALAPPDATA", Path.home())) / "persyst" / "devdb-2"
+)
 DB_NAME = "persyst"
 OWNER_PW = "persyst_owner_dev"
 APP_PW = "persyst_app_dev"
@@ -140,6 +145,7 @@ def main() -> None:
     # Dev only: let connectors reach databases on this machine, without TLS.
     env.setdefault("PERSYST_CONNECTOR_ALLOW_PRIVATE_HOSTS", "true")
     env.setdefault("PERSYST_CONNECTOR_REQUIRE_TLS", "false")
+    env.setdefault("PERSYST_CONNECTOR_ALLOW_HTTP", "true")  # local REST/MCP test servers
     _write_env(env)
 
     print(f"Dev Postgres running at {hostport} (data: {DATA_DIR})")

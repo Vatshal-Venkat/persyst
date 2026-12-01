@@ -24,8 +24,8 @@ def test_catalog_entries() -> None:
     mysql = entries["mysql"]
     assert mysql.config_schema and "schemas" not in mysql.config_schema["properties"]
     assert mysql.config_schema["properties"]["port"]["default"] == 3306
-    jira = entries["jira"]
-    assert jira.status == "coming_soon" and jira.config_schema is None
+    confluence = entries["confluence"]
+    assert confluence.status == "coming_soon" and confluence.config_schema is None
     assert entries["other-sql"].profile_choices == ["postgres", "mysql"]
     # Schemas never contain secret values or defaults for secrets.
     assert "default" not in pg.secret_schema["properties"]["password"]

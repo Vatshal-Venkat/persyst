@@ -22,6 +22,12 @@ dependencies = [
     "aiomysql>=0.2",
     "sqlglot>=25.0",
     "openai>=1.50",
+    "mcp>=2.3.0",
+    "jsonschema>=4.26.0",
+    "pymongo>=4.10",
+    "duckdb>=2.0.1",
+    "openpyxl>=3.1.5",
+    "python-multipart>=0.0.34",
 ]
 
 [dependency-groups]
@@ -33,6 +39,8 @@ dev = [
     "types-pyyaml>=6.0",
     # Embedded PostgreSQL for local dev/tests when Docker is unavailable (wheels: py<=3.12).
     "pgserver>=0.1.4; python_version < '3.13'",
+    "respx>=0.23.1",
+    "types-jsonschema>=4.26.0.20261006",
 ]
 
 [tool.uv]
