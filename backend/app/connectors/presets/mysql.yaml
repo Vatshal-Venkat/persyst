@@ -54,7 +54,7 @@
   category: custom
   engine: sql
   order: 1
-  description: Any database that speaks the PostgreSQL or MySQL protocol.
-  keywords: [custom, sql, other, cockroach, timescale, tidb, yugabyte]
-  profile_choices: [postgres, mysql]
+  description: Any database that speaks the PostgreSQL, MySQL or SQL Server (TDS) protocol.
+  keywords: [custom, sql, other, cockroach, timescale, tidb, yugabyte, tds]
+  profile_choices: [postgres, mysql, mssql]
   defaults: {sslmode: require}

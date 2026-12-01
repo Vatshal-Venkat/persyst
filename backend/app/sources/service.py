@@ -30,6 +30,7 @@ from app.connectors.sdk import (
     TestReport,
     secret_plaintext,
 )
+from app.core import metrics
 from app.core.errors import AppError, not_found
 from app.db.base import utcnow
 from app.identity.models import User
@@ -57,6 +58,19 @@ def _field_errors(exc: ValidationError, prefix: str) -> list[dict[str, Any]]:
         {"loc": ["body", prefix, *[str(p) for p in err["loc"]]], "message": err["msg"]}
         for err in exc.errors()
     ]
+
+
+# Config fields that decide where credentials are sent (host, account, URLs).
+DESTINATION_FIELDS = (
+    "host",
+    "port",
+    "base_url",
+    "url",
+    "openapi_url",
+    "account",
+    "scheme",
+    "project_id",
+)
 
 
 def _resolve_preset(preset_id: str) -> tuple[Preset, Engine]:
@@ -334,6 +348,12 @@ async def update_source(
         config = _validate_config(engine, preset, {**source.config, **data.config})
         dumped = config.model_dump(mode="json")
         if dumped != source.config:
+            # Credentials are bound to where they were meant to go: if the destination
+            # changes, drop them so nobody can redirect a stored token to their own server.
+            moved = any(dumped.get(key) != source.config.get(key) for key in DESTINATION_FIELDS)
+            if moved and source.secret_enc is not None:
+                source.secret_enc = None
+                changes.append("credentials_cleared")
             source.config = dumped
             source.config_version += 1
             if source.status != "disabled":
@@ -453,6 +473,7 @@ async def test_source(
     await db.commit()  # release the DB connection during the network round trip
 
     report = await engine.test_connection(ctx)
+    metrics.connector_test(engine.key, report.ok)
     snapshot: SchemaSnapshot | None = None
     discovery_error: str | None = None
     if report.ok:
@@ -569,6 +590,7 @@ async def get_schema(db: AsyncSession, source_id: uuid.UUID) -> s.SchemaOut:
                 needs_review=bool(
                     exp is not None and obj.drift_gated and exp.fingerprint != obj.fingerprint()
                 ),
+                fingerprint=obj.fingerprint(),
                 columns=[
                     s.ColumnOut(
                         name=c.name,
@@ -640,8 +662,29 @@ async def set_exposure(
     confirmations: dict[str, tuple[datetime | None, uuid.UUID | None]] = {}
     unconfirmed: list[dict[str, Any]] = []
     newly_confirmed: list[str] = []
+    stale: list[dict[str, Any]] = []
     for i, item in enumerate(data.objects):
         obj = objects[item.path]
+        if item.fingerprint and item.fingerprint != obj.fingerprint():
+            stale.append({"loc": ["body", "objects", str(i), "fingerprint"], "message": "changed"})
+            continue
+        prev_exp = previous.get(item.path)
+        if (
+            obj.drift_gated
+            and prev_exp is not None
+            and prev_exp.fingerprint is not None
+            and prev_exp.fingerprint != obj.fingerprint()
+            and not item.confirm
+        ):
+            # A tool/operation that changed since it was approved isn't silently re-approved
+            # by saving something else: the admin must review and confirm it.
+            unconfirmed.append(
+                {
+                    "loc": ["body", "objects", str(i), "confirm"],
+                    "message": "this changed since it was approved; review and confirm it",
+                }
+            )
+            continue
         if not obj.requires_confirmation:
             confirmations[item.path] = (None, None)
             continue
@@ -662,6 +705,13 @@ async def set_exposure(
                     "message": "this may change data; confirm it is a read-only operation",
                 }
             )
+    if stale:
+        raise AppError(
+            409,
+            "schema_changed",
+            "Some items changed since you loaded this page. Reload and review them.",
+            fields=stale,
+        )
     if unconfirmed:
         raise AppError(
             422,

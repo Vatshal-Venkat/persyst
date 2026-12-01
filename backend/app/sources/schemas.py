@@ -97,6 +97,8 @@ class SchemaObjectOut(BaseModel):
     # Exposed, but the object changed since the admin enabled/confirmed it; it is NOT
     # offered to the AI until the admin reviews and saves again.
     needs_review: bool = False
+    # Send back with the exposure so the server can refuse a save made against a stale view.
+    fingerprint: str = ""
 
 
 class SchemaOut(BaseModel):
@@ -122,6 +124,8 @@ class ExposureItemIn(BaseModel):
     # Required (true) for objects with requires_confirmation, unless already confirmed for
     # the current definition.
     confirm: bool = False
+    # The fingerprint the admin saw. If given and the object changed since, the save is refused.
+    fingerprint: str | None = Field(default=None, max_length=64)
 
 
 class ExposureIn(BaseModel):

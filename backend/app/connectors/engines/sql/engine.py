@@ -13,6 +13,7 @@ from typing import Any, ClassVar
 
 from app.connectors.engines.sql.drivers import MAX_OBJECTS, SqlDriver
 from app.connectors.engines.sql.models import SqlConfig, SqlSecret
+from app.connectors.engines.sql.mssql import MsSqlDriver
 from app.connectors.engines.sql.mysql import MySqlDriver
 from app.connectors.engines.sql.postgres import PostgresDriver
 from app.connectors.guards.network import (
@@ -32,7 +33,11 @@ from app.connectors.sdk import (
     TestReport,
 )
 
-DRIVERS: dict[str, SqlDriver] = {"postgres": PostgresDriver(), "mysql": MySqlDriver()}
+DRIVERS: dict[str, SqlDriver] = {
+    "postgres": PostgresDriver(),
+    "mysql": MySqlDriver(),
+    "mssql": MsSqlDriver(),
+}
 
 STAGES = [
     ("network", "Host reachable"),

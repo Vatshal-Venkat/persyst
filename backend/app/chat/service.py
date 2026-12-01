@@ -40,6 +40,7 @@ from app.connectors.sdk import (
     SqlQueryEngine,
     ToolEngine,
 )
+from app.core import metrics
 from app.core.config import Settings
 from app.core.errors import AppError, not_found
 from app.db.base import utcnow
@@ -214,6 +215,12 @@ async def build_toolset(
             settings=settings,
             profile=source.profile,
             preset=catalog.presets().get(source.preset_id),
+            # SQL engines that can enforce exposure themselves (DuckDB views) get it here.
+            extras={
+                "exposed_columns": {
+                    path: [c.name for c in obj.columns] for path, obj in objects.items()
+                }
+            },
         )
         if isinstance(engine, ToolEngine):
             specs = {spec.action: spec for spec in engine.build_tools(ctx, items)}
@@ -354,6 +361,7 @@ class DbRecorder:
             )
         )
         await self.db.commit()
+        metrics.tool_execution(source.engine.key, status, error_code, duration_ms)
 
     async def usage(self, *, model: str, usage: Usage) -> None:
         s = self.settings
@@ -375,6 +383,7 @@ class DbRecorder:
             )
         )
         await self.db.commit()
+        metrics.llm_tokens(model, usage.input_tokens, usage.output_tokens, usage.cached_tokens)
 
 
 # ---------------------------------------------------------------- the turn
@@ -495,6 +504,7 @@ async def _finalize(
     duration_ms: int,
     error: dict[str, str] | None,
 ) -> None:
+    metrics.chat_turn(status)
     msg = await db.get(Message, turn.assistant_message_id, populate_existing=True)
     if msg is None:
         return

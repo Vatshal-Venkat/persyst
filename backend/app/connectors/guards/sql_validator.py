@@ -50,6 +50,11 @@ _FORBIDDEN_NODE_NAMES = (
     "Analyze",
     "LoadData",
     "Describe",
+    # T-SQL: lock-taking table hints (TABLOCKX, UPDLOCK...), OPTION(...) query hints
+    # (MAXRECURSION 0...) and NEXT VALUE FOR (advances a sequence: a write).
+    "WithTableHint",
+    "QueryOption",
+    "NextValueFor",
 )
 FORBIDDEN_NODES: tuple[type[exp.Expression], ...] = tuple(
     getattr(exp, name) for name in _FORBIDDEN_NODE_NAMES if hasattr(exp, name)
@@ -108,9 +113,40 @@ DENIED_FUNCTIONS = frozenset(
         "getenv",
         "query",
         "query_table",
+        # SQL Server: remote/ad-hoc data access (table-function forms are rejected as table
+        # functions already; these catch any scalar use).
+        "openrowset",
+        "openquery",
+        "opendatasource",
+        "openxml",
+        # Snowflake: other queries' results, object definitions, stage/file URLs
+        "result_scan",
+        "last_query_id",
+        "get_ddl",
+        "get_presigned_url",
+        "build_scoped_file_url",
+        "build_stage_file_url",
+        "get_stage_location",
+        "get_absolute_path",
+        "get_relative_path",
+        # BigQuery: federated queries against other databases
+        "external_query",
+        "external_object_transform",
     }
 )
-DENIED_PREFIXES = ("pg_", "lo_", "dblink", "sys_", "xp_", "sp_", "duckdb_", "pragma_", "parquet_")
+DENIED_PREFIXES = (
+    "pg_",
+    "lo_",
+    "dblink",
+    "sys_",
+    "xp_",
+    "sp_",
+    "fn_",  # SQL Server sys.fn_* (fn_dblog, fn_get_audit_file, fn_xe_file_target_read_file...)
+    "duckdb_",
+    "pragma_",
+    "parquet_",
+    "system$",  # Snowflake system functions (SYSTEM$WAIT, SYSTEM$PIPE_STATUS, ...)
+)
 
 
 class SqlRejected(Exception):
@@ -201,6 +237,13 @@ def _check_tables(stmt: exp.Expression, policy: SqlPolicy) -> tuple[str, ...]:
 
 
 def _check_functions(stmt: exp.Expression) -> None:
+    # Schema-qualified calls (`ml.predict(x)`, `util.my_udf(x)`) reach user-defined or
+    # external functions we can't vet by name.
+    for dot in stmt.find_all(exp.Dot):
+        if isinstance(dot.expression, exp.Func):
+            raise SqlRejected(
+                "function_not_allowed", "Schema-qualified function calls are not allowed."
+            )
     for func in stmt.find_all(exp.Func):
         name = _function_name(func)
         if name in DENIED_FUNCTIONS or name.startswith(DENIED_PREFIXES):
@@ -297,7 +340,9 @@ def _apply_limit(stmt: exp.Expression, max_rows: int) -> tuple[exp.Expression, i
     if current is None:
         return stmt.limit(cap), cap
     value = current.expression if isinstance(current, exp.Limit) else None
-    if isinstance(value, exp.Literal) and value.is_int:
+    options = current.args.get("limit_options") if isinstance(current, exp.Limit) else None
+    percent = bool(options is not None and options.args.get("percent"))  # T-SQL TOP n PERCENT
+    if isinstance(value, exp.Literal) and value.is_int and not percent:
         n = int(value.name)
         if n <= cap:
             return stmt, n

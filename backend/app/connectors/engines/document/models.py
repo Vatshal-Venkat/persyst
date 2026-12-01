@@ -9,13 +9,26 @@ from __future__ import annotations
 import re
 from typing import Literal
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 
 from app.connectors.guards.network import BlockedTarget, parse_host
 from app.connectors.sdk import EngineConfig, EngineSecret
 
 # MongoDB database names can't contain /\. "$*<>:|? or spaces.
 _DB_NAME = re.compile(r"^[A-Za-z0-9_\-]{1,63}$")
+
+# mongodb+srv lets DNS (and then the cluster itself) choose which servers we connect to, so
+# it is limited to MongoDB Atlas until connections can be pinned per member.
+ATLAS_SUFFIX = ".mongodb.net"
+SRV_ATLAS_ONLY = (
+    "mongodb+srv is only supported for MongoDB Atlas clusters (*.mongodb.net). "
+    "For other servers use 'mongodb' with a host and port."
+)
+
+
+def is_atlas_host(host: str) -> bool:
+    name = host.strip().rstrip(".").lower()
+    return name.endswith(ATLAS_SUFFIX) and name.count(".") >= 2
 
 
 class MongoConfig(EngineConfig):
@@ -91,6 +104,12 @@ class MongoConfig(EngineConfig):
         if not _DB_NAME.match(value):
             raise ValueError("use letters, digits, '_' or '-' only")
         return value
+
+    @model_validator(mode="after")
+    def _srv_only_for_atlas(self) -> MongoConfig:
+        if self.srv and not is_atlas_host(self.host):
+            raise ValueError(SRV_ATLAS_ONLY)
+        return self
 
     @property
     def srv(self) -> bool:

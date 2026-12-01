@@ -1,0 +1,104 @@
+# Slack Web API (bot token). users.conversations lists only channels the bot is a member of;
+# cursor pagination via response_metadata.next_cursor. Slack answers HTTP 200 with
+# {"ok": false, "error": "..."} on failure (response_check). Checked against api.slack.com (2026-12).
+# search.messages needs a user token, so it isn't offered.
+id: slack
+name: Slack
+category: saas
+engine: rest
+status: beta
+order: 53
+description: Ask about messages and threads in the Slack channels your bot has joined.
+docs_url: https://api.slack.com/authentication/basics
+keywords: [chat, messages, channels]
+defaults: {base_url: 'https://slack.com/api', auth_type: bearer}
+hidden_fields: [base_url, auth_type, api_key_name, headers, test_path, openapi_url, openapi_spec, endpoints, username, password, api_key]
+field_labels: {token: Bot user OAuth token (xoxb-…)}
+required_fields: [token]
+help: |
+  Create an app for your workspace at api.slack.com/apps → From scratch. Under OAuth &
+  Permissions add only these Bot Token Scopes (all read-only): channels:read, groups:read,
+  channels:history, groups:history, users:read. Install it to the workspace and copy the Bot
+  User OAuth Token (xoxb-…). Invite the bot (/invite @your-app) to the channels Persyst may read;
+  you then choose which of those channels to expose. Persyst never posts messages.
+spec:
+  response_check: {ok_field: ok, error_field: error}
+  test:
+    request: {path: /auth.test}
+  discovery:
+    label: channel
+    request:
+      path: /users.conversations
+      query: {types: 'public_channel,private_channel', exclude_archived: 'true'}
+    items: $.channels
+    id_field: id
+    name_field: name
+    description_field: purpose.value
+    id_pattern: '^[CG][A-Z0-9]{2,20}$'
+    pagination: {type: next_token, token_param: cursor, token_field: response_metadata.next_cursor, size_param: limit, size: 200}
+    max_items: 1000
+  tools:
+    - name: channel_history
+      description: >-
+        Messages in an exposed channel, newest first. Use oldest/latest (Unix timestamps,
+        e.g. 1764547200) for a time window. thread_ts + reply_count show threads; use
+        thread_replies to read one.
+      request:
+        path: /conversations.history
+        query: {channel: '{channel}', oldest: '{oldest}', latest: '{latest}', inclusive: 'true'}
+      params:
+        type: object
+        properties:
+          channel: {type: string, description: Channel id}
+          oldest: {type: string, pattern: '^[0-9]{1,10}(\.[0-9]{1,6})?$', description: Only messages after this Unix timestamp}
+          latest: {type: string, pattern: '^[0-9]{1,10}(\.[0-9]{1,6})?$', description: Only messages before this Unix timestamp}
+        required: [channel]
+        additionalProperties: false
+      scope: [{type: param, param: channel}]
+      pagination: {type: next_token, token_param: cursor, token_field: response_metadata.next_cursor, size_param: limit, size: 200}
+      result:
+        items: $.messages
+        columns:
+          - {name: ts, path: ts}
+          - {name: user, path: user}
+          - {name: text, path: text}
+          - {name: thread_ts, path: thread_ts}
+          - {name: reply_count, path: reply_count}
+          - {name: subtype, path: subtype}
+    - name: thread_replies
+      description: The parent message and replies of one thread (thread_ts) in an exposed channel.
+      request:
+        path: /conversations.replies
+        query: {channel: '{channel}', ts: '{thread_ts}'}
+      params:
+        type: object
+        properties:
+          channel: {type: string, description: Channel id}
+          thread_ts: {type: string, pattern: '^[0-9]{1,10}\.[0-9]{1,6}$', description: The thread's ts}
+        required: [channel, thread_ts]
+        additionalProperties: false
+      scope: [{type: param, param: channel}]
+      pagination: {type: next_token, token_param: cursor, token_field: response_metadata.next_cursor, size_param: limit, size: 200}
+      result:
+        items: $.messages
+        columns:
+          - {name: ts, path: ts}
+          - {name: user, path: user}
+          - {name: text, path: text}
+          - {name: thread_ts, path: thread_ts}
+    - name: list_users
+      description: The workspace's people (id, handle, name, title) to resolve user ids in messages. No emails.
+      request: {path: /users.list}
+      scope: [{type: unscoped}]
+      pagination: {type: next_token, token_param: cursor, token_field: response_metadata.next_cursor, size_param: limit, size: 200}
+      result:
+        items: $.members
+        columns:
+          - {name: id, path: id}
+          - {name: handle, path: name}
+          - {name: name, path: profile.real_name}
+          - {name: display_name, path: profile.display_name}
+          - {name: title, path: profile.title}
+          - {name: is_bot, path: is_bot}
+          - {name: deleted, path: deleted}
+          - {name: tz, path: tz}

@@ -35,6 +35,9 @@ def _scan_jql(jql: str) -> int | None:
                 continue
             if ch == quote:
                 quote = None
+        elif ch == "\\":
+            # JQL also honours escapes in unquoted text; refuse them rather than guess.
+            raise ToolRejected("jql_rejected", "Backslashes are only allowed inside quotes.")
         elif ch in "\"'":
             quote = ch
         elif ch == "(":

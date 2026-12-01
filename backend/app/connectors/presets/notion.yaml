@@ -1,0 +1,97 @@
+# Notion API, Notion-Version 2026-03-11 (data sources model from 2025-09-03: databases hold
+# data sources; query is POST /v1/data_sources/{id}/query; search filters on "data_source").
+# Cursor pagination via start_cursor/page_size in the POST body. Checked against
+# developers.notion.com (2026-12). POST tools need the admin's read-only confirmation.
+id: notion
+name: Notion
+category: saas
+engine: rest
+status: beta
+order: 55
+description: Ask about the Notion databases shared with your integration.
+docs_url: https://developers.notion.com/docs/authorization#internal-integration-auth-flow-set-up
+keywords: [wiki, docs, databases]
+defaults: {base_url: 'https://api.notion.com/v1', auth_type: bearer}
+hidden_fields: [base_url, auth_type, api_key_name, headers, test_path, openapi_url, openapi_spec, endpoints, username, password, api_key]
+field_labels: {token: Internal integration secret}
+required_fields: [token]
+help: |
+  Create an internal integration at notion.so/profile/integrations. Under Capabilities enable
+  only "Read content" (no insert/update; user info "without email addresses"). Copy the internal
+  integration secret, then share each database with the integration (••• → Connections). Persyst
+  only sees what is shared, and you choose which databases to expose. query_database and
+  search_pages are POST searches, so confirm them as read-only when exposing them.
+spec:
+  headers:
+    Notion-Version: '2026-03-11'
+  test:
+    request: {path: /users/me}
+  discovery:
+    label: database
+    request:
+      method: POST
+      path: /search
+      body_fields: {filter: {property: object, value: data_source}}
+    items: $.results
+    id_field: id
+    name_field: title.0.plain_text
+    id_pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+    pagination: {type: next_token, location: body, token_param: start_cursor, token_field: next_cursor, size_param: page_size, size: 100}
+    max_items: 500
+  tools:
+    - name: query_database
+      description: >-
+        Query rows (pages) of an exposed database with an optional Notion filter and sorts, e.g.
+        filter={"property":"Status","status":{"equals":"Done"}},
+        sorts=[{"property":"Due","direction":"descending"}].
+      request:
+        method: POST
+        path: /data_sources/{database_id}/query
+        body_fields: {filter: '{filter}', sorts: '{sorts}'}
+      params:
+        type: object
+        properties:
+          database_id: {type: string, description: Database (data source) id}
+          filter: {type: object, description: Notion filter object}
+          sorts: {type: array, maxItems: 5, items: {type: object}}
+        required: [database_id]
+        additionalProperties: false
+      scope: [{type: param, param: database_id}]
+      pagination: {type: next_token, location: body, token_param: start_cursor, token_field: next_cursor, size_param: page_size, size: 100}
+      result:
+        items: $.results
+    - name: get_page
+      description: Get one page's properties by id; the page must be a row of an exposed database.
+      request:
+        path: /pages/{page_id}
+      params:
+        type: object
+        properties:
+          page_id: {type: string, pattern: '^[0-9a-fA-F]{8}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{12}$'}
+        required: [page_id]
+        additionalProperties: false
+      scope: [{type: result_field, param: page_id, field: parent.data_source_id}]
+      result:
+        items: $
+    - name: search_pages
+      description: Search page titles; only pages in exposed databases are returned.
+      request:
+        method: POST
+        path: /search
+        body_fields: {query: '{query}', filter: {property: object, value: page}}
+      params:
+        type: object
+        properties:
+          query: {type: string, maxLength: 200}
+        additionalProperties: false
+      scope: [{type: result_field, field: parent.data_source_id}]
+      pagination: {type: next_token, location: body, token_param: start_cursor, token_field: next_cursor, size_param: page_size, size: 100}
+      result:
+        items: $.results
+        columns:
+          - {name: id, path: id}
+          - {name: database, path: parent.data_source_id}
+          - {name: url, path: url}
+          - {name: created_time, path: created_time}
+          - {name: last_edited_time, path: last_edited_time}
+          - {name: properties, path: properties}

@@ -40,24 +40,31 @@ def locked_connection(
     *,
     read_files: Iterable[Path] = (),
     write_dirs: Iterable[Path] = (),
-    views: dict[str, Path] | None = None,
+    tables: dict[str, tuple[Path, list[str]]] | None = None,
 ) -> duckdb.DuckDBPyConnection:
     """A fresh connection that can only touch the given files/directories.
 
-    `views` maps a table name to a Parquet file; each becomes a view in schema main.
+    `tables` maps a table name to (Parquet file, visible columns). Only those columns are
+    copied into an in-memory table in schema main; afterwards the Parquet files are no
+    longer readable, so hidden columns and unexposed tables physically don't exist here.
     """
-    views = views or {}
-    readable = [posix(p) for p in [*read_files, *views.values()]]
+    tables = tables or {}
+    readable = [posix(p) for p in [*read_files, *(path for path, _ in tables.values())]]
     writable = [posix(p) + "/" for p in write_dirs]
     conn = duckdb.connect(":memory:", config=dict(BASE_CONFIG))
     try:
         conn.execute(f"SET allowed_paths = [{', '.join(sql_string(p) for p in readable)}]")
         conn.execute(f"SET allowed_directories = [{', '.join(sql_string(p) for p in writable)}]")
-        for name, path in views.items():
+        for name, (path, columns) in tables.items():
+            if not columns:
+                continue
             conn.execute(
-                f"CREATE VIEW main.{sql_ident(name)} AS "
-                f"SELECT * FROM read_parquet({sql_string(posix(path))})"
+                f"CREATE TABLE main.{sql_ident(name)} AS SELECT "
+                f"{', '.join(sql_ident(c) for c in columns)} "
+                f"FROM read_parquet({sql_string(posix(path))})"
             )
+        if tables:
+            conn.execute("SET allowed_paths = []")
         conn.execute("SET enable_external_access = false")
         conn.execute("SET lock_configuration = true")
     except Exception:

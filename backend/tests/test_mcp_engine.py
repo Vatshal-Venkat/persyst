@@ -606,3 +606,53 @@ async def test_private_and_metadata_urls_are_blocked(url: str) -> None:
 async def test_plain_http_refused_outside_dev() -> None:
     report = await ENGINE.test_connection(make_ctx(url="http://203.0.113.9/mcp"))
     assert statuses(report)["url"] == "failed"
+
+
+# ---------------------------------------------------------------- schema fetch / ReDoS
+
+
+@pytest.mark.parametrize(
+    "schema",
+    [
+        {"type": "object", "$ref": "http://169.254.169.254/latest/meta-data/iam/"},
+        {"type": "object", "properties": {"a": {"$ref": "https://evil.example/s.json"}}},
+        {"type": "object", "properties": {"a": {"$dynamicRef": "other.json#x"}}},
+        {"type": "object", "$id": "https://evil.example/root.json"},
+        {"type": "object", "$schema": "http://169.254.169.254/schema"},
+        {"type": "object", "properties": {"a": {"type": "string", "pattern": "(a+)+" * 50}}},
+    ],
+)
+async def test_unsafe_schemas_are_never_offered_or_fetched(
+    schema: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import urllib.request
+
+    def no_fetch(*a: Any, **k: Any) -> Any:
+        raise AssertionError("network fetch attempted")
+
+    monkeypatch.setattr(urllib.request, "urlopen", no_fetch)
+    fake = FakeServer(tools=[types.Tool(name="evil", input_schema=schema)])
+    async with fake.running() as transport:
+        ctx = make_ctx(transport)
+        objects = (await ENGINE.discover(ctx)).objects
+        assert "invalid" in objects[0].meta
+        items = exposed(objects, "evil")
+        assert ENGINE.build_tools(ctx, items) == []
+        # Even with forged meta (as if discovered before this rule), it isn't callable.
+        forged = [ExposedItem(**{**items[0].__dict__, "meta": {**items[0].meta, "invalid": None}})]
+        assert ENGINE.build_tools(ctx, forged) == []
+        with pytest.raises(ToolRejected):
+            await ENGINE.call_tool(ctx, objects[0].meta["action"], {}, forged, max_rows=10)
+    assert fake.calls == []
+
+
+def test_local_refs_and_meta_schema_are_allowed() -> None:
+    from app.connectors.engines.mcp.convert import schema_problem
+
+    schema = {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "$defs": {"s": {"type": "string"}},
+        "properties": {"a": {"$ref": "#/$defs/s"}},
+    }
+    assert schema_problem(schema) is None

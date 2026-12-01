@@ -13,11 +13,13 @@ from fastapi import FastAPI
 
 from app.api.router import api_router
 from app.connectors import catalog
+from app.core.body_limit import DEFAULT_MAX_BYTES, BodyLimitMiddleware
 from app.core.config import Settings, get_settings
 from app.core.crypto import build_key_provider
 from app.core.email import build_email_sender
 from app.core.errors import install_error_handlers
 from app.core.logging import RequestContextMiddleware, configure_logging
+from app.core.metrics import MetricsMiddleware
 from app.core.notify import TeamNotifier
 from app.core.ratelimit import InMemoryRateLimiter
 from app.db.session import Database
@@ -64,7 +66,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.notifier = TeamNotifier(settings, app.state.email)
 
     install_error_handlers(app)
+    app.add_middleware(MetricsMiddleware)
     app.add_middleware(RequestContextMiddleware)
+    app.add_middleware(
+        BodyLimitMiddleware,
+        upload_max_bytes=settings.files_max_upload_mb * 1024 * 1024 + 64 * 1024,  # + form overhead
+        default_max_bytes=DEFAULT_MAX_BYTES,
+    )
     app.include_router(api_router, prefix=API_PREFIX)
     return app
 

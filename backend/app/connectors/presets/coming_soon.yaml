@@ -1,17 +1,10 @@
 # Shown in the catalog with a "Request" button. Flip status (and implement the engine) to ship.
-- {id: sqlserver, name: Microsoft SQL Server, category: databases, engine: sql, status: coming_soon, order: 30, keywords: [mssql, azure sql, tsql]}
 - {id: oracle, name: Oracle, category: databases, engine: sql, status: coming_soon, order: 31}
 - {id: elasticsearch, name: Elasticsearch / OpenSearch, category: databases, engine: document, status: coming_soon, order: 33}
 - {id: dynamodb, name: Amazon DynamoDB, category: databases, engine: document, status: coming_soon, order: 34}
-- {id: snowflake, name: Snowflake, category: warehouses, engine: sql, status: coming_soon, order: 40}
-- {id: bigquery, name: Google BigQuery, category: warehouses, engine: sql, status: coming_soon, order: 41}
 - {id: redshift, name: Amazon Redshift, category: warehouses, engine: sql, status: coming_soon, order: 42}
 - {id: clickhouse, name: ClickHouse, category: warehouses, engine: sql, status: coming_soon, order: 43}
 - {id: databricks, name: Databricks SQL, category: warehouses, engine: sql, status: coming_soon, order: 44}
-- {id: confluence, name: Confluence, category: saas, engine: rest, status: coming_soon, order: 52, keywords: [atlassian, wiki]}
-- {id: slack, name: Slack, category: saas, engine: rest, status: coming_soon, order: 53}
-- {id: hubspot, name: HubSpot, category: saas, engine: rest, status: coming_soon, order: 54, keywords: [crm]}
-- {id: notion, name: Notion, category: saas, engine: rest, status: coming_soon, order: 55}
 - {id: salesforce, name: Salesforce, category: saas, engine: rest, status: coming_soon, order: 56, keywords: [crm, soql]}
 - {id: google-sheets, name: Google Sheets, category: files, engine: rest, status: coming_soon, order: 60}
 - {id: custom-graphql, name: Custom GraphQL API, category: custom, engine: graphql, status: coming_soon, order: 4}

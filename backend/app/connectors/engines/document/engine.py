@@ -24,9 +24,11 @@ from app.connectors.engines.document.client import (
 from app.connectors.engines.document.models import MongoConfig, MongoSecret
 from app.connectors.engines.document.schema import documents_to_result, infer_columns
 from app.connectors.engines.document.validator import (
+    FieldPolicy,
     MongoPolicy,
     display_query,
     is_hidden,
+    strip_hidden,
     validate_pipeline,
 )
 from app.connectors.results import QueryResult, ResultColumn
@@ -77,6 +79,12 @@ def _hidden_fields(item: ExposedItem) -> frozenset[str]:
     visible = {c.name for c in item.columns}
     fields = item.meta.get("fields") or []
     return frozenset(f for f in fields if isinstance(f, str) and f not in visible)
+
+
+def _field_policy(item: ExposedItem) -> FieldPolicy:
+    hidden = _hidden_fields(item)
+    visible = frozenset(c.name for c in item.columns if not is_hidden(c.name, hidden))
+    return FieldPolicy(visible=visible, hidden=hidden)
 
 
 def _visible_columns(item: ExposedItem) -> list[ExposedColumn]:
@@ -336,7 +344,7 @@ class DocumentEngine(ToolEngine):
         max_rows: int,
     ) -> ToolRun:
         policy = MongoPolicy(
-            collections={path: _hidden_fields(item) for path, item in collections.items()},
+            collections={path: _field_policy(item) for path, item in collections.items()},
             max_rows=max_rows,
         )
         checked = validate_pipeline(args.get("collection"), args.get("pipeline"), policy)
@@ -364,6 +372,11 @@ class DocumentEngine(ToolEngine):
         finally:
             await _close(client)
         duration = int((time.perf_counter() - started) * 1000)
+        # Safety net: the allowlist projection already dropped everything not visible; also
+        # drop known-hidden paths of the queried collection from the output. (Output keys
+        # can't be limited to source fields: $group/$count produce new ones.)
+        hidden = _hidden_fields(collections[checked.collection])
+        docs = [strip_hidden(doc, hidden) for doc in docs]
         return ToolRun(result=documents_to_result(docs, max_rows, duration), display_query=shown)
 
     def digest(self, ctx: SourceContext, exposed: list[ExposedItem]) -> str:

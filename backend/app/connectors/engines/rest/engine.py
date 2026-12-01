@@ -13,7 +13,7 @@ import re
 import time
 from collections.abc import Callable
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import parse_qs, quote, urlsplit
 
 from pydantic import ValidationError
 
@@ -26,6 +26,7 @@ from app.connectors.engines.rest.openapi import (
     import_openapi,
     parse_document,
 )
+from app.connectors.engines.rest.saas_scope import content_id_cql, restrict_cql
 from app.connectors.engines.rest.scope import (
     github_repo_of,
     issue_project,
@@ -40,6 +41,7 @@ from app.connectors.engines.rest.spec import (
     Pagination,
     PresetSpec,
     RequestTemplate,
+    ResponseCheck,
     placeholder,
 )
 from app.connectors.guards.args import validate_args
@@ -105,6 +107,32 @@ def _query_value(value: Any) -> list[str]:
     if value is None:
         return []
     return [str(value)]
+
+
+_ERROR_CODE = re.compile(r"^[A-Za-z0-9_.\-]{1,64}$")
+_AUTH_ERRORS = {"invalid_auth", "not_authed", "token_revoked", "token_expired", "account_inactive"}
+
+
+def check_response(check: ResponseCheck | None, body: Any) -> None:
+    """APIs like Slack answer HTTP 200 with {"ok": false, "error": "not_in_channel"}."""
+    if check is None or get_path(body, check.ok_field) is not False:
+        return
+    code = get_path(body, check.error_field) if check.error_field else None
+    # Only short machine codes are echoed; free text could carry anything.
+    shown = code if isinstance(code, str) and _ERROR_CODE.match(code) else "unknown_error"
+    if shown in _AUTH_ERRORS:
+        raise ConnectorError(f"The API rejected the credentials ({shown}).", stage="auth")
+    if shown == "ratelimited":
+        raise ConnectorError("The API's rate limit was reached. Try again later.", stage="query")
+    raise ConnectorError(f"The API reported an error: {shown}.", stage="query")
+
+
+def _link_token(link: Any, name: str) -> str | None:
+    """The `name` query value of a "next" link such as /wiki/api/v2/spaces?cursor=abc."""
+    if not isinstance(link, str) or not link:
+        return None
+    values = parse_qs(urlsplit(link).query).get(name)
+    return values[0] if values and values[0] else None
 
 
 class RestEngine(ToolEngine):
@@ -207,10 +235,22 @@ class RestEngine(ToolEngine):
         self, client: RestClient, disc: DiscoverySpec
     ) -> tuple[list[ObjectInfo], bool]:
         pattern = re.compile(disc.id_pattern)
-        path, params, _ = self._build_request(disc.request, {}, set())
-        items, more = await self._paginate(
-            client, "GET", path, params, disc.items, disc.pagination, disc.max_items
-        )
+        items: list[Any]
+        if disc.request is None:
+            items, more = list(disc.static_items), False
+        else:
+            path, params, body = self._build_request(disc.request, {}, set())
+            items, more = await self._paginate(
+                client,
+                disc.request.method,
+                path,
+                params,
+                disc.items,
+                disc.pagination,
+                disc.max_items,
+                body=body,
+                check=preset_spec(client.ctx).response_check,
+            )
         out: dict[str, ObjectInfo] = {}
         for item in items:
             ident = get_path(item, disc.id_field)
@@ -274,6 +314,11 @@ class RestEngine(ToolEngine):
                 rec.fail("auth", f"The test request returned HTTP {res.status}.")
                 return
             else:
+                try:
+                    check_response(spec.response_check, res.body)
+                except ConnectorError as exc:
+                    rec.fail("auth", ctx.scrub(str(exc)))
+                    return
                 rec.passed("auth")
             at("privileges")
             self._check_privileges(rec, spec, res)
@@ -373,9 +418,9 @@ class RestEngine(ToolEngine):
         params = copy.deepcopy(op.params)
         props: dict[str, Any] = params.setdefault("properties", {})
         for rule in op.scope:
-            name = rule.repo_param if rule.type == "github_search" else rule.param
+            name = rule.repo_param if rule.type in ("github_search", "cql") else rule.param
             if (
-                rule.type in ("param", "github_search")
+                rule.type in ("param", "github_search", "cql")
                 and name
                 and name in props
                 and len(scope_ids) <= MAX_ENUM
@@ -455,6 +500,14 @@ class RestEngine(ToolEngine):
                 continue
             params.extend((key, v) for v in _query_value(args.get(name)))
         body = args.get(req.body) if req.body else None
+        if body is None and req.body_fields:
+            body = {}
+            for key, template in req.body_fields.items():
+                name = placeholder(template) if isinstance(template, str) else None
+                if name is None:
+                    body[key] = copy.deepcopy(template)
+                elif args.get(name) is not None:
+                    body[key] = args[name]
         return path, params, body
 
     async def call_tool(
@@ -500,9 +553,15 @@ class RestEngine(ToolEngine):
                 op.pagination,
                 limit,
                 body=body,
+                check=preset_spec(ctx).response_check,
             )
         if in_scope is not None:
-            items = [item for item in items if in_scope(item)]
+            kept = [item for item in items if in_scope(item)]
+            if op.result.items == "$" and items and not kept:
+                spec = preset_spec(ctx)
+                label = spec.discovery.label if spec.discovery else SCOPE_KIND
+                raise ToolRejected("scope", f"That record isn't in an exposed {label}.")
+            items = kept
         columns, rows = to_table(items[:limit], op.result)
         return ToolRun(
             result=QueryResult(
@@ -522,7 +581,40 @@ class RestEngine(ToolEngine):
         allowed = {s.lower(): s for s in scope_ids}
         keep: Callable[[Any], bool] | None = None
         for rule in op.scope:
-            value = values.get(rule.param)
+            value = values.get(rule.param) if rule.param else None
+            if rule.type == "unscoped":
+                continue
+            if rule.type == "result_field":
+                if value is not None and not isinstance(value, str):
+                    raise ToolRejected("scope", f"Invalid value for {rule.param}.")
+                field = rule.field or ""
+
+                def keep_field(item: Any, field: str = field) -> bool:
+                    found = get_path(item, field)
+                    return isinstance(found, str) and found.lower() in allowed
+
+                keep = keep_field
+                continue
+            if rule.type in ("cql", "cql_content_id"):
+                assert rule.param is not None  # noqa: S101 (checked by ScopeRule)
+                spaces = scope_ids
+                if rule.type == "cql_content_id":
+                    values[rule.param] = content_id_cql(value, spaces)
+                else:
+                    chosen = values.pop(rule.repo_param, None) if rule.repo_param else None
+                    if chosen is not None:
+                        if not isinstance(chosen, str) or chosen.lower() not in allowed:
+                            raise ToolRejected("scope", f"{str(chosen)[:100]!r} isn't exposed.")
+                        spaces = [allowed[chosen.lower()]]
+                    values[rule.param] = restrict_cql(str(value or ""), spaces)
+                space_keys = set(spaces)
+
+                def keep_space(item: Any, keys: set[str] = space_keys) -> bool:
+                    return get_path(item, "space.key") in keys
+
+                keep = keep_space
+                continue
+            assert rule.param is not None  # noqa: S101 (checked by ScopeRule)
             if rule.type == "param":
                 if value is None:
                     continue
@@ -567,25 +659,39 @@ class RestEngine(ToolEngine):
         limit: int,
         *,
         body: Any = None,
+        check: ResponseCheck | None = None,
     ) -> tuple[list[Any], bool]:
         """Fetch up to `limit` records (bounded by MAX_PAGES). Returns (items, maybe_more)."""
         reserved = {p.size_param, p.page_param, p.start_param, p.token_param}
+        in_body = p.location == "body" and method == "POST"
         base = [(k, v) for k, v in params if k not in reserved]
         size = min(p.size, max(limit, 1))
+        if in_body:
+            given = body if isinstance(body, dict) else {}
+            body = {k: v for k, v in given.items() if k not in reserved}
         if p.size_param and p.type != "none":
-            base.append((p.size_param, str(size)))
+            if in_body:
+                body[p.size_param] = size
+            else:
+                base.append((p.size_param, str(size)))
         pages = 1 if p.type == "none" else MAX_PAGES
         items: list[Any] = []
         token: str | None = None
         for page in range(pages):
-            extra: list[tuple[str, str]] = []
+            extra: list[tuple[str, Any]] = []
             if p.type == "page" and p.page_param:
-                extra.append((p.page_param, str(page + 1)))
+                extra.append((p.page_param, page + 1))
             elif p.type == "offset" and p.start_param:
-                extra.append((p.start_param, str(len(items))))
+                extra.append((p.start_param, len(items)))
             elif p.type == "next_token" and token and p.token_param:
                 extra.append((p.token_param, token))
+            if in_body:
+                body = {**body, **dict(extra)}
+                extra = []
+            else:
+                extra = [(k, str(v)) for k, v in extra]
             res = await client.request(method, path, base + extra, json_body=body)
+            check_response(check, res.body)
             batch, is_list = extract_items(res.body, items_path)
             items.extend(batch)
             if not is_list or p.type == "none":
@@ -593,6 +699,8 @@ class RestEngine(ToolEngine):
             last = get_path(res.body, p.last_field) if p.last_field else None
             if p.type == "next_token":
                 found = get_path(res.body, p.token_field) if p.token_field else None
+                if p.token_from_link and p.token_param:
+                    found = _link_token(found, p.token_param)
                 has_next = isinstance(found, str) and bool(found) and found != token
                 token = found if has_next else None
             elif isinstance(last, bool):

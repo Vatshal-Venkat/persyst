@@ -1,0 +1,26 @@
+- id: bigquery
+  name: Google BigQuery
+  category: warehouses
+  engine: bigquery
+  order: 41
+  description: Ask questions about BigQuery datasets, read-only, with a per-query cost cap.
+  docs_url: https://cloud.google.com/bigquery/docs/access-control
+  keywords: [bigquery, google cloud, gcp, warehouse]
+  defaults: {location: US, maximum_gb_billed: 10, use_query_cache: true}
+  help: |
+    Create a service account that can only read data and run query jobs
+    (replace PROJECT with your project ID):
+
+      gcloud iam service-accounts create persyst-reader --project PROJECT
+      gcloud projects add-iam-policy-binding PROJECT \
+        --member serviceAccount:persyst-reader@PROJECT.iam.gserviceaccount.com \
+        --role roles/bigquery.jobUser
+      gcloud projects add-iam-policy-binding PROJECT \
+        --member serviceAccount:persyst-reader@PROJECT.iam.gserviceaccount.com \
+        --role roles/bigquery.dataViewer
+      gcloud iam service-accounts keys create key.json \
+        --iam-account persyst-reader@PROJECT.iam.gserviceaccount.com
+
+    To limit it to some datasets, grant roles/bigquery.dataViewer on those datasets instead
+    of the project. Paste the contents of key.json. Every query is dry-run first and refused
+    if it would scan more than the limit you set; queries are billed to this project.

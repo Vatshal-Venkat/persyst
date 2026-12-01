@@ -58,6 +58,9 @@ class RequestTemplate(_Strict):
     query: dict[str, str] = Field(default_factory=dict)
     # POST only: the tool param whose (object) value is sent as the JSON body.
     body: str | None = None
+    # POST only: top-level JSON body fields. A value that is exactly "{param}" is filled from
+    # that param (omitted when unset); anything else is sent literally.
+    body_fields: dict[str, Any] = Field(default_factory=dict)
 
     @field_validator("path")
     @classmethod
@@ -70,12 +73,19 @@ class RequestTemplate(_Strict):
         names.update(p for v in self.query.values() if (p := placeholder(v)))
         if self.body:
             names.add(self.body)
+        names.update(
+            p for v in self.body_fields.values() if isinstance(v, str) and (p := placeholder(v))
+        )
         return names
 
 
 class ColumnMap(_Strict):
     name: str = Field(min_length=1, max_length=64)
     path: str
+    # html_text: strip HTML (e.g. Confluence page bodies) to plain text.
+    format: Literal["raw", "html_text"] = "raw"
+    # Longer cap than the default cell limit (e.g. page bodies).
+    max_chars: int | None = Field(None, ge=1, le=20000)
 
     @field_validator("path")
     @classmethod
@@ -101,6 +111,10 @@ class Pagination(_Strict):
     page:       page_param=1,2,3...; stop on a short page.
     offset:     start_param=0,n,2n...; stop on a short page or when last_field is true.
     next_token: send the response's token_field back as token_param; stop when absent.
+                With token_from_link, token_field is a "next" URL and the token is its
+                token_param query value (Confluence `_links.next`).
+    location:   where size/page/token params go: the query string or the JSON body (POST
+                searches such as Notion's start_cursor or HubSpot's after).
     """
 
     type: Literal["none", "page", "offset", "next_token"] = "none"
@@ -111,6 +125,8 @@ class Pagination(_Strict):
     token_param: str | None = None
     token_field: str | None = None
     last_field: str | None = None
+    token_from_link: bool = False
+    location: Literal["query", "body"] = "query"
 
     @model_validator(mode="after")
     def _check(self) -> Pagination:
@@ -140,11 +156,42 @@ class ScopeRule(_Strict):
     jql:            `param` is JQL; it is wrapped as `project in (...) AND (<jql>)`; results
                     outside the exposed projects are dropped.
     jira_issue_key: the issue key's project prefix must be an exposed project.
+    cql:            `param` is Confluence CQL; wrapped as `space in (...) AND (<cql>)`
+                    (`repo_param` optionally narrows to one exposed space); results outside
+                    the exposed spaces (space.key) are dropped.
+    cql_content_id: `param` is a numeric content id; it is rewritten to the scoped CQL
+                    `space in (...) AND id = <id>`.
+    result_field:   every result record's `field` must be an exposed id; others are dropped
+                    (a single-object call is refused). `param`, if set, is only checked to be
+                    a string (e.g. a page id); use for APIs that can't filter by scope.
+    unscoped:       the tool doesn't touch scope objects (e.g. a user/owner directory).
     """
 
-    type: Literal["param", "github_search", "jql", "jira_issue_key"]
-    param: str
+    type: Literal[
+        "param",
+        "github_search",
+        "jql",
+        "jira_issue_key",
+        "cql",
+        "cql_content_id",
+        "result_field",
+        "unscoped",
+    ]
+    param: str | None = None
     repo_param: str | None = None
+    field: str | None = None
+
+    @model_validator(mode="after")
+    def _check(self) -> ScopeRule:
+        if self.type not in ("result_field", "unscoped") and not self.param:
+            raise ValueError(f"scope rule {self.type!r} needs param")
+        if self.type == "result_field":
+            if not self.field:
+                raise ValueError("scope rule 'result_field' needs field")
+            check_dotted(self.field)
+        if self.repo_param and self.type not in ("github_search", "cql"):
+            raise ValueError(f"scope rule {self.type!r} doesn't take repo_param")
+        return self
 
 
 class Operation(_Strict):
@@ -174,7 +221,7 @@ class Operation(_Strict):
         for name in self.request.placeholders():
             if name not in props:
                 raise ValueError(f"{self.name}: placeholder {{{name}}} is not a declared param")
-        if self.request.body and self.request.method != "POST":
+        if (self.request.body or self.request.body_fields) and self.request.method != "POST":
             raise ValueError(f"{self.name}: only POST operations take a body")
         for rule in self.scope:
             for ref in (rule.param, rule.repo_param):
@@ -187,14 +234,16 @@ class Operation(_Strict):
     @property
     def path_scope_params(self) -> set[str]:
         """Params validated against exposed ids; they may span path segments (owner/repo)."""
-        return {r.param for r in self.scope if r.type == "param"}
+        return {r.param for r in self.scope if r.type == "param" and r.param}
 
 
 class DiscoverySpec(_Strict):
     """Lists scope objects (Jira projects, GitHub repos) for the admin to expose."""
 
     label: str = "project"  # what one object is called in the UI ("repository")
-    request: RequestTemplate
+    request: RequestTemplate | None = None
+    # A fixed list of scope objects instead of a request (e.g. HubSpot object types).
+    static_items: list[dict[str, str]] = Field(default_factory=list, max_length=200)
     items: str = "$"
     id_field: str
     name_field: str | None = None
@@ -219,8 +268,14 @@ class DiscoverySpec(_Strict):
 
     @model_validator(mode="after")
     def _check(self) -> DiscoverySpec:
-        if self.request.placeholders():
+        if (self.request is None) == (not self.static_items):
+            raise ValueError("discovery needs exactly one of request or static_items")
+        if self.request is not None and self.request.placeholders():
             raise ValueError("the discovery request can't use placeholders")
+        pattern = re.compile(self.id_pattern)
+        for item in self.static_items:
+            if not pattern.match(str(item.get(self.id_field, ""))):
+                raise ValueError(f"static item {item!r} doesn't match id_pattern")
         return self
 
 
@@ -239,9 +294,22 @@ class TestSpec(_Strict):
         return self
 
 
+class ResponseCheck(_Strict):
+    """APIs that answer HTTP 200 with an error flag (Slack: {"ok": false, "error": "..."})."""
+
+    ok_field: str
+    error_field: str | None = None
+
+    @field_validator("ok_field", "error_field")
+    @classmethod
+    def _dotted(cls, value: str | None) -> str | None:
+        return check_dotted(value) if value else value
+
+
 class PresetSpec(_Strict):
     # Static, non-secret headers (e.g. Accept, API version).
     headers: dict[str, str] = Field(default_factory=dict)
+    response_check: ResponseCheck | None = None
     # The configured base URL must match this (e.g. Jira Cloud site URLs).
     base_url_pattern: str | None = None
     base_url_hint: str | None = None

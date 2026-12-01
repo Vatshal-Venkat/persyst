@@ -2,6 +2,8 @@
 
 SSRF notes (invariant 5):
 - Every host we hand to pymongo was resolved and checked by `resolve_target` first.
+- mongodb+srv is only allowed for MongoDB Atlas hosts (*.mongodb.net): with SRV, DNS and
+  then the cluster decide which servers pymongo connects to.
 - For mongodb+srv we resolve the SRV records ourselves, require the targets to live under the
   cluster's parent domain (as the SRV spec does), check each one, and pass pymongo the
   explicit seed list, so pymongo never does its own SRV/TXT lookups.
@@ -30,7 +32,7 @@ from pymongo.errors import (
     ServerSelectionTimeoutError,
 )
 
-from app.connectors.engines.document.models import MongoConfig
+from app.connectors.engines.document.models import SRV_ATLAS_ONLY, MongoConfig, is_atlas_host
 from app.connectors.guards.network import (
     BlockedTarget,
     ResolvedTarget,
@@ -99,6 +101,8 @@ async def resolve_targets(ctx: SourceContext) -> MongoTargets:
             host = target.host if cfg.tls == "require" else target.pinned_ip
             return MongoTargets(seeds=(_seed(host, target.port),), resolved=(target,))
 
+        if not is_atlas_host(cfg.host):  # also enforced by MongoConfig
+            raise BlockedTarget(SRV_ATLAS_ONLY.rstrip("."))
         try:
             records = await lookup_srv(
                 cfg.host.strip().rstrip("."), settings.connector_timeout_seconds

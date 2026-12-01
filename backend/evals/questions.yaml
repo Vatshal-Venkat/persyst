@@ -1,0 +1,152 @@
+# Accuracy set against the seeded demo_shop Postgres (scripts/dev_db.py DEMO_SQL).
+# Expected answers are NOT hard-coded: `truth` is SQL run directly on demo_shop at eval time and
+# every number in its result must appear in the model's final answer (within tolerance).
+# Keep truth results small (1-6 numbers). Revenue = sum(quantity * unit_price) from order_items.
+# Optional per question: rel_tol (default 0.005), abs_tol (default 0.011).
+
+questions:
+  - id: count_customers
+    question: How many customers do we have?
+    truth: SELECT count(*) FROM customers
+
+  - id: count_products
+    question: How many products are in the catalogue?
+    truth: SELECT count(*) FROM products
+
+  - id: count_orders
+    question: How many orders have been placed in total?
+    truth: SELECT count(*) FROM orders
+
+  - id: refunded_orders
+    question: How many orders were refunded?
+    truth: SELECT count(*) FROM orders WHERE status = 'refunded'
+
+  - id: pending_orders
+    question: How many orders are still pending?
+    truth: SELECT count(*) FROM orders WHERE status = 'pending'
+
+  - id: eu_customers
+    question: How many customers are in the EU region?
+    truth: SELECT count(*) FROM customers WHERE region = 'EU'
+
+  - id: orders_by_status
+    question: Give me the number of orders per status.
+    truth: SELECT status, count(*) FROM orders GROUP BY status ORDER BY status
+
+  - id: avg_price
+    question: What is the average product price? Round to 2 decimals.
+    truth: SELECT round(avg(price), 2) FROM products
+
+  - id: max_price
+    question: What is the price of our most expensive product?
+    truth: SELECT max(price) FROM products
+
+  - id: min_price
+    question: What's the cheapest product price?
+    truth: SELECT min(price) FROM products
+
+  - id: software_products
+    question: How many products are in the Software category?
+    truth: SELECT count(*) FROM products WHERE category = 'Software'
+
+  - id: products_over_300
+    question: How many products cost more than 300?
+    truth: SELECT count(*) FROM products WHERE price > 300
+
+  - id: total_revenue
+    question: What is our total revenue across all orders (quantity times unit price, any status)?
+    truth: SELECT sum(quantity * unit_price) FROM order_items
+
+  - id: paid_revenue
+    question: What is the total revenue from paid orders only (quantity times unit price)?
+    truth: >-
+      SELECT sum(oi.quantity * oi.unit_price) FROM order_items oi
+      JOIN orders o ON o.id = oi.order_id WHERE o.status = 'paid'
+
+  - id: units_sold
+    question: How many units have we sold in total, across all order items?
+    truth: SELECT sum(quantity) FROM order_items
+
+  - id: march_revenue
+    question: What was revenue for orders placed in March 2026, regardless of status?
+    truth: >-
+      SELECT sum(oi.quantity * oi.unit_price) FROM order_items oi
+      JOIN orders o ON o.id = oi.order_id
+      WHERE o.ordered_at >= '2026-03-01' AND o.ordered_at < '2026-04-01'
+
+  - id: q1_orders
+    question: How many orders were placed in Q1 2026 (January to March)?
+    truth: SELECT count(*) FROM orders WHERE ordered_at >= '2026-01-01' AND ordered_at < '2026-04-01'
+
+  - id: ordering_customers
+    question: How many distinct customers have placed at least one order?
+    truth: SELECT count(DISTINCT customer_id) FROM orders
+
+  - id: avg_order_value
+    question: What is the average order value (sum of quantity times unit price per order, averaged over orders)? Round to 2 decimals.
+    truth: >-
+      SELECT round(avg(v), 2) FROM (SELECT order_id, sum(quantity * unit_price) AS v
+      FROM order_items GROUP BY order_id) t
+
+  - id: top_category_revenue
+    question: Across all orders regardless of status, which product category brings in the most revenue (quantity times unit price), and how much?
+    truth: >-
+      SELECT sum(oi.quantity * oi.unit_price) AS r FROM order_items oi
+      JOIN products p ON p.id = oi.product_id GROUP BY p.category ORDER BY r DESC LIMIT 1
+
+  - id: revenue_by_category
+    question: Break down total revenue (quantity times unit price, all orders regardless of status) by product category.
+    truth: >-
+      SELECT p.category, sum(oi.quantity * oi.unit_price) FROM order_items oi
+      JOIN products p ON p.id = oi.product_id GROUP BY p.category ORDER BY p.category
+
+  - id: june_signups
+    question: How many customers signed up in June 2026?
+    truth: SELECT count(*) FROM customers WHERE signed_up >= '2026-06-01' AND signed_up < '2026-07-01'
+
+  - id: customer_42_orders
+    question: How many orders has the customer with id 42 placed?
+    truth: SELECT count(*) FROM orders WHERE customer_id = 42
+
+  - id: largest_order
+    question: What is the value of our single largest order (quantity times unit price)?
+    truth: >-
+      SELECT max(v) FROM (SELECT order_id, sum(quantity * unit_price) AS v
+      FROM order_items GROUP BY order_id) t
+
+  - id: avg_quantity
+    question: What is the average quantity per order item? Round to 2 decimals.
+    truth: SELECT round(avg(quantity), 2) FROM order_items
+
+  - id: refund_rate
+    question: What percentage of all orders were refunded?
+    truth: SELECT round(100.0 * count(*) FILTER (WHERE status = 'refunded') / count(*), 1) FROM orders
+
+  - id: top3_products_units
+    question: Across all orders regardless of status, how many units were sold of each of the 3 best-selling products? Give the unit counts.
+    truth: >-
+      SELECT sum(oi.quantity) AS u FROM order_items oi
+      GROUP BY oi.product_id ORDER BY u DESC, oi.product_id LIMIT 3
+
+  - id: monthly_orders_q1
+    question: Show the number of orders for each of January, February and March 2026.
+    truth: >-
+      SELECT date_trunc('month', ordered_at) AS m, count(*) FROM orders
+      WHERE ordered_at >= '2026-01-01' AND ordered_at < '2026-04-01' GROUP BY m ORDER BY m
+
+  - id: eu_revenue
+    question: What is total revenue from customers in the EU region (quantity times unit price, any status)?
+    truth: >-
+      SELECT sum(oi.quantity * oi.unit_price) FROM order_items oi
+      JOIN orders o ON o.id = oi.order_id JOIN customers c ON c.id = o.customer_id
+      WHERE c.region = 'EU'
+
+  - id: product7_orders
+    question: How many orders include "Product 7"?
+    truth: >-
+      SELECT count(DISTINCT oi.order_id) FROM order_items oi
+      JOIN products p ON p.id = oi.product_id WHERE p.name = 'Product 7'
+
+  - id: hardware_avg_price
+    question: What's the average price of Hardware products, rounded to 2 decimals?
+    truth: SELECT round(avg(price), 2) FROM products WHERE category = 'Hardware'

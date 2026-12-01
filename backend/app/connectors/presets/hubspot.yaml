@@ -1,0 +1,136 @@
+# HubSpot CRM v3 (private app token). Search is POST /crm/v3/objects/{type}/search with
+# paging.next.after sent back in the body. Checked against developers.hubspot.com (2026-12).
+# Search is a POST, so the admin must confirm it as read-only when exposing it.
+id: hubspot
+name: HubSpot
+category: saas
+engine: rest
+status: beta
+order: 54
+description: Ask about contacts, companies, deals and tickets in your HubSpot CRM.
+docs_url: https://developers.hubspot.com/docs/api/private-apps
+keywords: [crm, sales, deals, contacts]
+defaults: {base_url: 'https://api.hubapi.com', auth_type: bearer}
+hidden_fields: [base_url, auth_type, api_key_name, headers, test_path, openapi_url, openapi_spec, endpoints, username, password, api_key]
+field_labels: {token: Private app access token}
+required_fields: [token]
+help: |
+  In HubSpot go to Settings → Integrations → Private apps → Create a private app. On Scopes,
+  tick only read scopes: crm.objects.contacts.read, crm.objects.companies.read,
+  crm.objects.deals.read, tickets, crm.objects.owners.read. Copy the access token. Choose which
+  object types to expose; "search_objects" is a POST search, so confirm it as read-only when you
+  expose it. Persyst never creates or edits records.
+spec:
+  test:
+    request: {path: /crm/v3/owners, query: {limit: '1'}}
+  discovery:
+    label: object type
+    static_items:
+      - {id: contacts, name: Contacts}
+      - {id: companies, name: Companies}
+      - {id: deals, name: Deals}
+      - {id: tickets, name: Tickets}
+    id_field: id
+    name_field: name
+    id_pattern: '^(contacts|companies|deals|tickets)$'
+  tools:
+    - name: search_objects
+      description: >-
+        Search CRM records of an exposed object type with HubSpot filters, e.g.
+        filter_groups=[{"filters":[{"propertyName":"dealstage","operator":"EQ","value":"closedwon"}]}].
+        Pass `properties` to choose returned columns (e.g. dealname, amount, closedate).
+      request:
+        method: POST
+        path: /crm/v3/objects/{object_type}/search
+        body_fields: {filterGroups: '{filter_groups}', sorts: '{sorts}', query: '{query}', properties: '{properties}'}
+      params:
+        type: object
+        properties:
+          object_type: {type: string, description: contacts, companies, deals or tickets}
+          query: {type: string, maxLength: 200, description: Free-text search across default properties}
+          filter_groups:
+            type: array
+            maxItems: 5
+            items:
+              type: object
+              properties:
+                filters:
+                  type: array
+                  maxItems: 6
+                  items:
+                    type: object
+                    properties:
+                      propertyName: {type: string, maxLength: 100}
+                      operator: {type: string, enum: [EQ, NEQ, LT, LTE, GT, GTE, BETWEEN, IN, NOT_IN, HAS_PROPERTY, NOT_HAS_PROPERTY, CONTAINS_TOKEN, NOT_CONTAINS_TOKEN]}
+                      value: {type: [string, number, boolean]}
+                      highValue: {type: [string, number]}
+                      values: {type: array, maxItems: 100, items: {type: [string, number]}}
+                    required: [propertyName, operator]
+                    additionalProperties: false
+              required: [filters]
+              additionalProperties: false
+          sorts:
+            type: array
+            maxItems: 2
+            items:
+              type: object
+              properties:
+                propertyName: {type: string, maxLength: 100}
+                direction: {type: string, enum: [ASCENDING, DESCENDING]}
+              required: [propertyName]
+              additionalProperties: false
+          properties: {type: array, maxItems: 30, items: {type: string, maxLength: 100}}
+        required: [object_type]
+        additionalProperties: false
+      scope: [{type: param, param: object_type}]
+      pagination: {type: next_token, location: body, token_param: after, token_field: paging.next.after, size_param: limit, size: 200}
+      result:
+        items: $.results
+    - name: get_object
+      description: Get one CRM record of an exposed object type by id.
+      request:
+        path: /crm/v3/objects/{object_type}/{object_id}
+        query: {properties: '{properties}'}
+      params:
+        type: object
+        properties:
+          object_type: {type: string, description: contacts, companies, deals or tickets}
+          object_id: {type: string, pattern: '^[0-9]{1,20}$'}
+          properties: {type: array, maxItems: 30, items: {type: string, pattern: '^[A-Za-z0-9_]{1,100}$'}}
+        required: [object_type, object_id]
+        additionalProperties: false
+      scope: [{type: param, param: object_type}]
+      result:
+        items: $
+    - name: list_pipelines
+      description: Pipelines and their stages for deals or tickets (to translate stage ids into names).
+      request:
+        path: /crm/v3/pipelines/{object_type}
+      params:
+        type: object
+        properties:
+          object_type: {type: string, description: deals or tickets}
+        required: [object_type]
+        additionalProperties: false
+      scope: [{type: param, param: object_type}]
+      result:
+        items: $.results
+        columns:
+          - {name: id, path: id}
+          - {name: label, path: label}
+          - {name: display_order, path: displayOrder}
+          - {name: archived, path: archived}
+          - {name: stages, path: stages}
+    - name: list_owners
+      description: HubSpot owners (users records are assigned to), to translate hubspot_owner_id.
+      request: {path: /crm/v3/owners}
+      scope: [{type: unscoped}]
+      pagination: {type: next_token, token_param: after, token_field: paging.next.after, size_param: limit, size: 100}
+      result:
+        items: $.results
+        columns:
+          - {name: id, path: id}
+          - {name: first_name, path: firstName}
+          - {name: last_name, path: lastName}
+          - {name: email, path: email}
+          - {name: archived, path: archived}

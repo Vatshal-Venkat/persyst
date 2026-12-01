@@ -93,10 +93,52 @@ class FakeCollection:
         self.server.aggregates.append((self.name, pipeline, kwargs))
         if self.server.aggregate_error is not None:
             raise self.server.aggregate_error
-        return FakeCursor(self.server.collections.get(self.name, []))
+        docs = self.server.collections.get(self.name, [])
+        first = pipeline[0] if pipeline else {}
+        if "$project" in first:  # emulate MongoDB's inclusion projection
+            docs = [_project(doc, first["$project"]) for doc in docs]
+        return FakeCursor(docs)
 
     async def estimated_document_count(self, **kwargs: Any) -> int:
         return len(self.server.collections.get(self.name, []))
+
+
+def _pick(value: Any, parts: list[str]) -> Any:
+    """Value at a dotted path, mapping over arrays like MongoDB; _MISSING if absent."""
+    if not parts:
+        return value
+    if isinstance(value, list):
+        picked = [_pick(v, parts) for v in value if isinstance(v, dict)]
+        return [v for v in picked if v is not _MISSING]
+    if isinstance(value, dict) and parts[0] in value:
+        return _pick(value[parts[0]], parts[1:])
+    return _MISSING
+
+
+def _project(doc: dict[str, Any], spec: dict[str, Any]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for path, flag in spec.items():
+        if flag != 1:
+            continue
+        parts = path.split(".")
+        value = _pick(doc, parts)
+        if value is _MISSING:
+            continue
+        if len(parts) == 1:
+            out[path] = value
+        else:  # rebuild the nested shape (good enough for these fixtures)
+            nested = _pick(doc, parts[:1])
+            if isinstance(nested, list):
+                out[parts[0]] = [_project(d, {".".join(parts[1:]): 1}) for d in nested]
+            else:
+                inner = _project(
+                    nested if isinstance(nested, dict) else {}, {".".join(parts[1:]): 1}
+                )
+                out.setdefault(parts[0], {}).update(inner)
+    return out
+
+
+_MISSING = object()
 
 
 class FakeDatabase:
@@ -394,11 +436,39 @@ async def test_srv_target_outside_cluster_domain_is_blocked(
     assert server.clients == []
 
 
-async def test_srv_needs_three_labels(server: FakeServer, monkeypatch: Any) -> None:
-    _fake_dns(monkeypatch, srv=[("a.example.com", 27017)], a={"a.example.com": "203.0.113.8"})
-    ctx = make_ctx(server, host="example.com", scheme="mongodb+srv")
-    report = await DocumentEngine().test_connection(ctx)
+@pytest.mark.parametrize(
+    "host",
+    ["cluster0.internal.example.com", "mongodb.net", "evil-mongodb.net", "x.mongodb.net.evil.com"],
+)
+def test_srv_is_only_allowed_for_atlas_hosts(host: str) -> None:
+    with pytest.raises(ValidationError) as info:
+        MongoConfig(host=host, database="shop", username="u", scheme="mongodb+srv")
+    assert "Atlas" in str(info.value)
+    # The same hosts are fine without SRV (directConnection to just that host).
+    MongoConfig(host=host, database="shop", username="u")
+
+
+async def test_srv_atlas_check_also_runs_in_the_client(
+    server: FakeServer, monkeypatch: Any
+) -> None:
+    looked_up = _fake_dns(monkeypatch, srv=[("a.example.com", 27017)], a={})
+    ctx = make_ctx(server)
+    cfg = MongoConfig.model_construct(  # bypasses validation, like a stale stored config
+        **{**ctx.config.model_dump(), "host": "db.example.com", "scheme": "mongodb+srv"}
+    )
+    bad = SourceContext(
+        tenant_id=ctx.tenant_id,
+        source_id=ctx.source_id,
+        config=cfg,
+        secret=ctx.secret,
+        settings=ctx.settings,
+        profile="mongodb",
+        extras=ctx.extras,
+    )
+    report = await DocumentEngine().test_connection(bad)
     assert report.first_failure is not None and report.first_failure.key == "network"
+    assert "Atlas" in (report.first_failure.detail or "")
+    assert looked_up == [] and server.clients == []
 
 
 async def test_srv_without_records_fails_cleanly(server: FakeServer, monkeypatch: Any) -> None:
@@ -582,7 +652,7 @@ async def test_run_mongo_executes_the_validated_pipeline(server: FakeServer) -> 
     name, pipeline, kwargs = server.aggregates[0]
     assert name == "orders"
     assert pipeline == [
-        {"$unset": ["customer.email"]},
+        {"$project": {"_id": 1, "customer.name": 1, "status": 1, "total": 1}},
         {"$match": {"status": "paid"}},
         {"$limit": 2},
     ]
@@ -595,11 +665,47 @@ async def test_run_mongo_executes_the_validated_pipeline(server: FakeServer) -> 
     result = run.result
     assert result.truncated is True
     assert len(result.rows) == 1
-    assert [c.name for c in result.columns] == ["_id", "status", "total", "created_at", "customer"]
+    # created_at isn't a visible field and customer.email is hidden: neither comes back.
+    assert [c.name for c in result.columns] == ["_id", "customer", "status", "total"]
     assert result.rows[0][0] == "65a1b2c3d4e5f60718293a4b"
-    assert result.rows[0][2] == "12.50"
-    assert result.rows[0][3] == "2026-01-02T03:04:05+00:00"
+    assert result.rows[0][1] == {"name": "Ada"}
+    assert result.rows[0][3] == "12.50"
     assert server.clients[0].closed
+
+
+async def test_fields_missing_from_discovery_never_come_back(server: FakeServer) -> None:
+    server.collections["orders"] = [
+        {
+            "_id": 1,
+            "status": "paid",
+            "ssn": "123-45-6789",
+            "a.b": "dotted",
+            "$odd": 1,
+            "customer": {"name": "Ada", "email": "ada@x", "secret_note": "n"},
+        },
+    ]
+    for pipeline in ([], [{"$match": {}}], [{"$project": {"ssn": 1, "password": 1}}]):
+        args = {"collection": "orders", "pipeline": pipeline}
+        run = await DocumentEngine().call_tool(
+            make_ctx(server), "run_mongo", args, EXPOSED, max_rows=10
+        )
+        text = run.result.model_dump_json()
+        for leaked in ("123-45-6789", "dotted", "ada@x", "secret_note", "$odd"):
+            assert leaked not in text
+
+
+async def test_lookup_returns_only_the_joined_collections_visible_fields(
+    server: FakeServer,
+) -> None:
+    lookup = {"$lookup": {"from": "users", "localField": "_id", "foreignField": "_id", "as": "u"}}
+    args = {"collection": "orders", "pipeline": [lookup]}
+    await DocumentEngine().call_tool(make_ctx(server), "run_mongo", args, EXPOSED, max_rows=10)
+    sent = server.aggregates[-1][1]
+    joined = sent[1]["$lookup"]["pipeline"]
+    assert joined == [{"$project": {"_id": 1, "name": 1}}]
+    # What MongoDB would put in "u": the users docs after that projection.
+    users = [_project(d, joined[0]["$project"]) for d in server.collections["users"]]
+    assert users == [{"_id": 1, "name": "Ada"}]
 
 
 @pytest.mark.parametrize(
@@ -736,6 +842,7 @@ async def test_preset_fixture_end_to_end(
     args = {"collection": "orders", "pipeline": [{"$group": {"_id": "$status", "n": {"$sum": 1}}}]}
     args_guard.validate_args(args, specs["run_mongo"].parameters)
     run = await engine.call_tool(ctx, "run_mongo", args, [item], max_rows=50)
-    assert server.aggregates[-1][1][0] == {"$unset": ["customer.email"]}
+    projection = server.aggregates[-1][1][0]["$project"]
+    assert "customer.email" not in projection and "customer.name" in projection
     assert run.result.columns
     assert PASSWORD not in run.display_query

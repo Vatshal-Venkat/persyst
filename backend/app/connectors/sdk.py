@@ -107,7 +107,7 @@ class ObjectInfo(BaseModel):
     def drift_gated(self) -> bool:
         """Exposures of these objects are honoured only while the fingerprint matches:
         tools from untrusted servers (MCP) and anything the admin had to confirm."""
-        return self.kind == "tool" or self.requires_confirmation
+        return self.kind in ("tool", "operation") or self.requires_confirmation
 
     def fingerprint(self) -> str:
         """Hash of everything that defines what calling this object does. An exposure is

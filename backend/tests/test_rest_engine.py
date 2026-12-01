@@ -1104,3 +1104,95 @@ async def test_non_json_and_error_bodies_are_safe() -> None:
     message = str(exc.value)
     assert "custom-secret-token" not in message and "HTTP 400" in message
     assert len(message) < 400
+
+
+# ---------------------------------------------------------------- security review follow-ups
+
+JQL_ESCAPES = [
+    r"""summary ~ x\' ) OR project = SECRET OR ( summary ~ "a'b\"c" """,
+    r'summary ~ x\" ) OR project = SEC OR ( summary ~ "a\"b"',
+    r"summary ~ x\) OR project = SEC",
+    r'summary ~ "abc\"',  # escape eats the closing quote
+    r"summary ~ 'abc\'",
+    'summary ~ "a" ) OR ( "b"',
+    "summary ~ " + chr(0xFF02) + "x" + chr(0xFF02) + " ) OR (project = SEC",  # fullwidth
+    "status = Done\u0000) OR (project = SEC",
+]
+
+
+@pytest.mark.parametrize("jql", JQL_ESCAPES)
+def test_jql_escape_corpus(jql: str) -> None:
+    from app.connectors.engines.rest.scope import restrict_jql
+
+    with pytest.raises(ToolRejected):
+        restrict_jql(jql, ["ABC"])
+
+
+@pytest.mark.parametrize(
+    ("jql", "inner"),
+    [
+        (r'summary ~ "say \"hi\" (x"', r'summary ~ "say \"hi\" (x"'),
+        (r"summary ~ 'it\'s )'", r"summary ~ 'it\'s )'"),
+        (r'text ~ "a\\"', r'text ~ "a\\"'),
+    ],
+)
+def test_jql_escaped_quotes_inside_strings_allowed(jql: str, inner: str) -> None:
+    from app.connectors.engines.rest.scope import restrict_jql
+
+    assert restrict_jql(jql, ["ABC"]) == f'project in ("ABC") AND ({inner})'
+
+
+GARBAGE_OPS: list[Any] = [
+    {"parameters": {"not": "a list"}},
+    {"parameters": [{"name": "x", "in": ["query"], "schema": {"type": "string"}}]},
+    {"parameters": [{"name": "x", "in": {"q": 1}}]},
+    {"parameters": [{"name": "x", "in": "query", "schema": {"type": "array", "maxItems": "9"}}]},
+    {"parameters": [{"name": "x", "in": "query", "schema": {"type": "integer", "minimum": "a"}}]},
+    {"parameters": [None, 3, "x"]},
+    {"requestBody": {"content": "nope"}},
+    {
+        "requestBody": {
+            "content": {
+                "application/json": {
+                    "schema": {
+                        "type": "object",
+                        "required": "x",
+                        "properties": {"a": {"type": "string"}},
+                    }
+                }
+            }
+        }
+    },
+    {"requestBody": ["x"]},
+    {"operationId": 12},
+    {"summary": {"a": 1}},
+]
+
+
+async def test_malformed_openapi_never_crashes() -> None:
+    paths: dict[str, Any] = {f"/g{i}": {"get": op, "post": op} for i, op in enumerate(GARBAGE_OPS)}
+    paths["/weird"] = ["not", "a", "dict"]
+    paths["/ok"] = {"get": {"operationId": "ok"}}
+    doc = {"openapi": "3.0.0", "paths": paths}
+    snapshot = await ENGINE.discover(custom_ctx(Api(), openapi_spec=json.dumps(doc)))
+    assert "ok" in snapshot.by_path()
+    for obj in snapshot.objects:  # whatever survived has a valid tool schema
+        from app.connectors.guards.args import check_schema
+
+        check_schema(obj.meta["params"])
+
+
+async def test_redos_patterns_dropped_from_imported_schemas() -> None:
+    patterns = ["(a+)+$", "(.*)*x", r"^(\w+\s?)*$", r"(a)\1", "a*b*c*d*", "x" * 201]
+    params = [
+        {"name": f"p{i}", "in": "query", "schema": {"type": "string", "pattern": pat}}
+        for i, pat in enumerate(patterns)
+    ]
+    params.append(
+        {"name": "safe", "in": "query", "schema": {"type": "string", "pattern": r"^[A-Z]{3}-\d+$"}}
+    )
+    doc = {"openapi": "3.0.0", "paths": {"/x": {"get": {"operationId": "x", "parameters": params}}}}
+    snapshot = await ENGINE.discover(custom_ctx(Api(), openapi_spec=json.dumps(doc)))
+    props = snapshot.by_path()["x"].meta["params"]["properties"]
+    assert props["safe"]["pattern"] == r"^[A-Z]{3}-\d+$"
+    assert all("pattern" not in props[f"p{i}"] for i in range(len(patterns)))

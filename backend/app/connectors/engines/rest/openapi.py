@@ -127,9 +127,8 @@ def _sanitize(
     if kind in _SCALARS:
         out["type"] = kind
         for key in _KEEP:
-            if isinstance(schema.get(key), (int, float, str)) and not isinstance(
-                schema.get(key), bool
-            ):
+            value = schema.get(key)
+            if isinstance(value, str) if key == "format" else _is_number(value):
                 out[key] = schema[key]
         enum = schema.get("enum")
         if isinstance(enum, list) and enum and len(enum) <= 100:
@@ -137,7 +136,7 @@ def _sanitize(
             if values:
                 out["enum"] = values
         pattern = schema.get("pattern")
-        if isinstance(pattern, str) and len(pattern) <= 200:
+        if isinstance(pattern, str) and _safe_pattern(pattern):
             try:
                 re.compile(pattern)
                 out["pattern"] = pattern
@@ -149,7 +148,11 @@ def _sanitize(
         items = _sanitize(res, schema.get("items", {}), chain, depth + 1, objects=objects)
         if items is None or (not objects and items.get("type") not in _SCALARS):
             return None
-        out = {"type": "array", "items": items, "maxItems": min(schema.get("maxItems", 50), 50)}
+        out = {
+            "type": "array",
+            "items": items,
+            "maxItems": min(_int(schema.get("maxItems"), 50), 50),
+        }
     elif kind == "object" and objects:
         props: dict[str, Any] = {}
         raw_props = schema.get("properties") or {}
@@ -159,7 +162,9 @@ def _sanitize(
                 if clean is not None and isinstance(name, str) and len(name) <= 64:
                     props[name] = clean
         out = {"type": "object", "properties": props}
-        required = [r for r in schema.get("required") or [] if r in props]
+        required = [
+            r for r in _as_list(schema.get("required")) if isinstance(r, str) and r in props
+        ]
         if required:
             out["required"] = required
         if schema.get("additionalProperties") is False:
@@ -170,6 +175,27 @@ def _sanitize(
     if desc:
         out["description"] = desc
     return out
+
+
+def _is_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _int(value: Any, default: int) -> int:
+    return value if isinstance(value, int) and not isinstance(value, bool) else default
+
+
+def _as_list(value: Any) -> list[Any]:
+    return value if isinstance(value, list) else []
+
+
+_NESTED_QUANTIFIER = re.compile(r"\)[*+?{]|\\[1-9]|\(\?P=")
+
+
+def _safe_pattern(pattern: str) -> bool:
+    """Drop regexes prone to catastrophic backtracking (quantified groups, backrefs)."""
+    unbounded = len(re.findall(r"[*+]|\{\d*,\}", pattern))
+    return len(pattern) <= 200 and not _NESTED_QUANTIFIER.search(pattern) and unbounded <= 2
 
 
 def _snake(value: str) -> str:
@@ -234,7 +260,7 @@ def import_openapi(doc: dict[str, Any], taken: set[str]) -> tuple[list[Operation
                 continue
             try:
                 op = _operation(res, path, method.upper(), item, raw_op, taken)
-            except (SpecError, ValueError):
+            except Exception:  # untrusted document: skip anything malformed
                 op = None
             if op is None:
                 skipped += 1
@@ -252,9 +278,9 @@ def _operation(
     taken: set[str],
 ) -> Operation | None:
     params: dict[tuple[str, str], dict[str, Any]] = {}
-    for raw in [*(item.get("parameters") or []), *(raw_op.get("parameters") or [])][:100]:
+    for raw in [*_as_list(item.get("parameters")), *_as_list(raw_op.get("parameters"))][:100]:
         p, chain = res.deref(raw)
-        if isinstance(p, dict) and isinstance(p.get("name"), str) and p.get("in"):
+        if isinstance(p, dict) and isinstance(p.get("name"), str) and isinstance(p.get("in"), str):
             params[(p["name"], p["in"])] = {**p, "_chain": chain}
     properties: dict[str, Any] = {}
     required: list[str] = []
@@ -296,7 +322,7 @@ def _operation(
     if method == "POST":
         rb, chain = res.deref(raw_op.get("requestBody") or {})
         if rb:
-            content = rb.get("content") or {} if isinstance(rb, dict) else {}
+            content = (rb.get("content") or {}) if isinstance(rb, dict) else {}
             media = content.get("application/json") if isinstance(content, dict) else None
             if not isinstance(media, dict):
                 return None  # only JSON bodies

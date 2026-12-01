@@ -24,9 +24,11 @@ def test_catalog_entries() -> None:
     mysql = entries["mysql"]
     assert mysql.config_schema and "schemas" not in mysql.config_schema["properties"]
     assert mysql.config_schema["properties"]["port"]["default"] == 3306
-    confluence = entries["confluence"]
-    assert confluence.status == "coming_soon" and confluence.config_schema is None
-    assert entries["other-sql"].profile_choices == ["postgres", "mysql"]
+    salesforce = entries["salesforce"]
+    assert salesforce.status == "coming_soon" and salesforce.config_schema is None
+    for beta in ("confluence", "slack", "hubspot", "notion"):
+        assert entries[beta].status == "beta" and entries[beta].config_schema is not None
+    assert {"postgres", "mysql", "mssql"} <= set(entries["other-sql"].profile_choices)
     # Schemas never contain secret values or defaults for secrets.
     assert "default" not in pg.secret_schema["properties"]["password"]
 

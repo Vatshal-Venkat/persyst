@@ -49,6 +49,8 @@ class Settings(BaseSettings):
     platform_team_email: str | None = None
 
     log_json: bool = False
+    # GET /api/v1/metrics (Prometheus text). Off by default; restrict it at the load balancer.
+    metrics_enabled: bool = False
 
     # Platform admin console (separate DB role that cannot read tenant tables)
     platform_database_url: str | None = None

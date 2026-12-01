@@ -20,12 +20,13 @@ from app.connectors.engines.mcp.convert import (
     MAX_PAGES,
     MAX_TOOLS,
     error_text,
+    schema_problem,
     to_result,
     tool_objects,
 )
 from app.connectors.engines.mcp.models import McpConfig, McpSecret, check_header_name
 from app.connectors.engines.mcp.transport import McpConnection, cap_text
-from app.connectors.guards.args import check_schema, validate_args
+from app.connectors.guards.args import validate_args
 from app.connectors.sdk import (
     ConnectorError,
     ExposedItem,
@@ -159,9 +160,7 @@ class McpEngine(ToolEngine):
             schema = meta.get("input_schema")
             if not isinstance(action, str) or not isinstance(schema, dict) or action in out:
                 continue
-            try:
-                check_schema(schema)
-            except ValueError:
+            if schema_problem(schema):  # re-checked: snapshots may predate stricter rules
                 continue
             out[action] = item
         return out
@@ -203,7 +202,14 @@ class McpEngine(ToolEngine):
         if item is None:
             raise ToolRejected("unknown_tool", f"There is no enabled tool called {action!r}.")
         tool_name: str = item.meta["tool_name"]
-        validate_args(args, item.meta["input_schema"])  # chat did this too; cheap to repeat
+        try:  # chat did this too; cheap to repeat
+            validate_args(args, item.meta["input_schema"])
+        except ToolRejected:
+            raise
+        except Exception:
+            raise ToolRejected(
+                "invalid_arguments", "The tool arguments couldn't be checked."
+            ) from None
         display = _display(ctx, tool_name, args)
 
         conn = McpConnection(ctx)

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import re
+from html.parser import HTMLParser
 from typing import Any
 
 from app.connectors.engines.rest.spec import ResultMapping
@@ -49,7 +51,42 @@ def extract_items(body: Any, items_path: str) -> tuple[list[Any], bool]:
     return ([found] if found is not None else []), False
 
 
-def cell(value: Any) -> Any:
+_BLOCK_TAGS = {"p", "br", "div", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6", "pre", "table"}
+
+
+class _TextOnly(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.parts: list[str] = []
+        self._skip = 0
+
+    def handle_starttag(self, tag: str, attrs: Any) -> None:
+        if tag in ("script", "style"):
+            self._skip += 1
+        elif tag in _BLOCK_TAGS:
+            self.parts.append("\n")
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in ("script", "style") and self._skip:
+            self._skip -= 1
+
+    def handle_data(self, data: str) -> None:
+        if not self._skip:
+            self.parts.append(data)
+
+
+def html_text(value: Any) -> Any:
+    """Plain text from an HTML fragment (no markup reaches the model or the UI)."""
+    if not isinstance(value, str):
+        return value
+    parser = _TextOnly()
+    parser.feed(value)
+    parser.close()
+    text = re.sub(r"[^\S\n]+", " ", "".join(parser.parts))
+    return re.sub(r"\s*\n\s*", "\n", text).strip()
+
+
+def cell(value: Any, max_chars: int = MAX_CELL_CHARS) -> Any:
     if isinstance(value, list) and all(
         v is None or isinstance(v, (str, int, float, bool)) for v in value
     ):
@@ -57,8 +94,8 @@ def cell(value: Any) -> Any:
     elif isinstance(value, (dict, list)):
         value = json.dumps(to_jsonable(value), ensure_ascii=False, separators=(",", ":"))
     value = to_jsonable(value)
-    if isinstance(value, str) and len(value) > MAX_CELL_CHARS:
-        value = value[:MAX_CELL_CHARS] + "…"
+    if isinstance(value, str) and len(value) > max_chars:
+        value = value[:max_chars] + "…"
     return value
 
 
@@ -95,7 +132,18 @@ def to_table(
     names: list[str] = []
     if mapping.columns:
         names = [c.name for c in mapping.columns]
-        rows = [[cell(get_path(item, c.path)) for c in mapping.columns] for item in items]
+        rows = [
+            [
+                cell(
+                    html_text(get_path(item, c.path))
+                    if c.format == "html_text"
+                    else get_path(item, c.path),
+                    c.max_chars or MAX_CELL_CHARS,
+                )
+                for c in mapping.columns
+            ]
+            for item in items
+        ]
     else:
         flat = [_flatten(item) for item in items]
         for record in flat[:50]:

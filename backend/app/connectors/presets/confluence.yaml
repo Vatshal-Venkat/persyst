@@ -1,0 +1,114 @@
+# Confluence Cloud. Spaces come from REST v2 (/wiki/api/v2/spaces, cursor in _links.next);
+# CQL search stays on v1 (/wiki/rest/api/content/search, which has no v2 equivalent).
+# Checked against developer.atlassian.com (2026-12).
+id: confluence
+name: Confluence
+category: saas
+engine: rest
+status: beta
+order: 52
+description: Search and read pages in your Confluence Cloud spaces.
+docs_url: https://support.atlassian.com/atlassian-account/docs/manage-api-tokens-for-your-atlassian-account/
+keywords: [atlassian, wiki, docs, cql]
+defaults: {auth_type: basic}
+hidden_fields: [auth_type, api_key_name, headers, test_path, openapi_url, openapi_spec, endpoints, token, api_key]
+field_labels: {base_url: Site URL, username: Account email, password: API token}
+required_fields: [username, password]
+help: |
+  Create an API token at id.atlassian.com → Security → API tokens, ideally for a user that can
+  only view the spaces you want to expose (Confluence has no read-only API tokens, so limit the
+  user's permissions). Persyst only reads: it searches with CQL restricted to the spaces you
+  expose and shows page text. Site URL looks like https://your-company.atlassian.net.
+spec:
+  base_url_pattern: '^https://[a-z0-9][a-z0-9-]{0,62}\.atlassian\.net$'
+  base_url_hint: Use your Confluence Cloud site URL, e.g. https://your-company.atlassian.net.
+  test:
+    request: {path: /wiki/rest/api/user/current}
+  discovery:
+    label: space
+    request:
+      path: /wiki/api/v2/spaces
+      query: {status: current, description-format: plain, sort: key}
+    items: $.results
+    id_field: key
+    name_field: name
+    description_field: description.plain.value
+    id_pattern: '^~?[A-Za-z0-9_]{1,255}$'
+    pagination: {type: next_token, token_param: cursor, token_field: _links.next, token_from_link: true, size_param: limit, size: 100}
+    max_items: 500
+  tools:
+    - name: search_content
+      description: >-
+        Search Confluence with CQL, e.g. `type = page AND text ~ "onboarding" ORDER BY
+        lastmodified DESC`. Results are limited to the exposed spaces automatically; pass
+        `space` to search one space. Returns id, type, title, space, version and last update.
+      request:
+        path: /wiki/rest/api/content/search
+        query: {cql: '{cql}', expand: 'space,version'}
+      params:
+        type: object
+        properties:
+          cql: {type: string, maxLength: 2000, default: type = page ORDER BY lastmodified DESC, description: CQL query; space filters are added for you}
+          space: {type: string, description: Space key to search (optional)}
+        additionalProperties: false
+      scope: [{type: cql, param: cql, repo_param: space}]
+      pagination: {type: next_token, token_param: cursor, token_field: _links.next, token_from_link: true, size_param: limit, size: 50}
+      result:
+        items: $.results
+        columns:
+          - {name: id, path: id}
+          - {name: type, path: type}
+          - {name: title, path: title}
+          - {name: space, path: space.key}
+          - {name: version, path: version.number}
+          - {name: last_modified, path: version.when}
+          - {name: modified_by, path: version.by.displayName}
+          - {name: url, path: _links.webui}
+    - name: list_pages
+      description: List pages in one exposed Confluence space.
+      request:
+        path: /wiki/rest/api/content/search
+        query: {cql: '{cql}', expand: 'space,version'}
+      params:
+        type: object
+        properties:
+          space: {type: string, description: Space key}
+          cql:
+            type: string
+            enum: [type = page ORDER BY title, type = page ORDER BY lastmodified DESC, type = page ORDER BY created DESC]
+            default: type = page ORDER BY title
+            description: Ordering
+        required: [space]
+        additionalProperties: false
+      scope: [{type: cql, param: cql, repo_param: space}]
+      pagination: {type: next_token, token_param: cursor, token_field: _links.next, token_from_link: true, size_param: limit, size: 100}
+      result:
+        items: $.results
+        columns:
+          - {name: id, path: id}
+          - {name: title, path: title}
+          - {name: space, path: space.key}
+          - {name: last_modified, path: version.when}
+          - {name: url, path: _links.webui}
+    - name: get_page
+      description: Get one Confluence page by numeric id (from search_content or list_pages), with its text (capped).
+      request:
+        path: /wiki/rest/api/content/search
+        query: {cql: '{page_id}', expand: 'space,version,body.view'}
+      params:
+        type: object
+        properties:
+          page_id: {type: string, pattern: '^[0-9]{1,20}$', description: Numeric page id}
+        required: [page_id]
+        additionalProperties: false
+      scope: [{type: cql_content_id, param: page_id}]
+      result:
+        items: $.results
+        columns:
+          - {name: id, path: id}
+          - {name: title, path: title}
+          - {name: space, path: space.key}
+          - {name: version, path: version.number}
+          - {name: last_modified, path: version.when}
+          - {name: text, path: body.view.value, format: html_text, max_chars: 12000}
+          - {name: url, path: _links.webui}

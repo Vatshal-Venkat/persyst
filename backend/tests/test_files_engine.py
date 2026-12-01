@@ -35,13 +35,23 @@ def make_settings(root: Path, **kw: object) -> Settings:
     )
 
 
-def make_ctx(settings: Settings, tenant: uuid.UUID, source: uuid.UUID) -> SourceContext:
+ALL_SALES = {"main.sales": ["region", "amount", "order_date", "note"]}
+
+
+def make_ctx(
+    settings: Settings,
+    tenant: uuid.UUID,
+    source: uuid.UUID,
+    exposed: dict[str, list[str]] | None = None,
+) -> SourceContext:
+    extras: dict[str, object] = {} if exposed is None else {"exposed_columns": exposed}
     return SourceContext(
         tenant_id=tenant,
         source_id=source,
         config=FilesConfig(),
         secret=FilesSecret(),
         settings=settings,
+        extras=extras,
     )
 
 
@@ -57,7 +67,7 @@ def add_csv(store: LocalFileStore, tmp: Path, ctx: SourceContext, name: str, tex
 def env(tmp_path: Path) -> tuple[LocalFileStore, SourceContext, Settings]:
     settings = make_settings(tmp_path / "files")
     store = LocalFileStore(settings.files_storage_dir)
-    ctx = make_ctx(settings, uuid.uuid4(), uuid.uuid4())
+    ctx = make_ctx(settings, uuid.uuid4(), uuid.uuid4(), ALL_SALES)
     add_csv(store, tmp_path, ctx, "sales", SALES_CSV)
     return store, ctx, settings
 
@@ -255,7 +265,7 @@ async def test_engine_errors_hide_storage_paths(
 async def test_query_timeout_interrupts(tmp_path: Path) -> None:
     settings = make_settings(tmp_path, query_timeout_seconds=0.3)
     store = LocalFileStore(tmp_path)
-    ctx = make_ctx(settings, uuid.uuid4(), uuid.uuid4())
+    ctx = make_ctx(settings, uuid.uuid4(), uuid.uuid4(), {"main.t": ["x"]})
     add_csv(store, tmp_path, ctx, "t", "x\n1\n2\n3\n")
     slow = (
         "SELECT count(*) FROM t a, t b, t c, t d, t e, t f, t g, t h, t i, t j, t k, t l, "
@@ -306,3 +316,52 @@ def test_validator_rejects_duckdb_escapes(sql: str) -> None:
     )
     with pytest.raises(SqlRejected):
         validate_sql(sql, policy)
+
+
+# ---------------------------------------------------------------- hidden data never loaded
+
+PEOPLE_CSV = "id,name,ssn\n1,Ada,111-22-3333\n2,Lin,444-55-6666\n"
+LEAKS = [
+    "SELECT COLUMNS(*) FROM people",
+    "SELECT COLUMNS('ss.*') FROM people",
+    "SELECT * FROM (SUMMARIZE people)",
+    "SELECT people FROM people",
+    "SELECT to_json(people) FROM people",
+    "SELECT #3 FROM people",
+    "SELECT * FROM people",
+    "SELECT * FROM duckdb_columns()",
+    "SELECT * FROM payroll",
+]
+
+
+async def test_hidden_columns_and_unexposed_tables_are_absent(tmp_path: Path) -> None:
+    """Even with the validator bypassed, DuckDB never holds hidden or unexposed data."""
+    settings = make_settings(tmp_path)
+    store = LocalFileStore(tmp_path)
+    ctx = make_ctx(settings, uuid.uuid4(), uuid.uuid4(), {"main.people": ["id", "name"]})
+    add_csv(store, tmp_path, ctx, "people", PEOPLE_CSV)
+    add_csv(store, tmp_path, ctx, "payroll", "name,salary\nZed,98765\n")
+    path = store.tables(ctx.tenant_id, ctx.source_id)["people"].as_posix()
+    engine = FilesEngine()
+    for sql in [*LEAKS, f"SELECT * FROM read_parquet('{path}')"]:
+        try:
+            result = await engine.run_query(ctx, sql, max_rows=100)
+        except ConnectorError:
+            continue
+        dumped = repr(result.model_dump())
+        assert "ssn" not in dumped and "111-22" not in dumped, sql
+        assert "98765" not in dumped and "salary" not in dumped, sql
+    result = await engine.run_query(ctx, "SELECT COLUMNS(*) FROM people", max_rows=100)
+    assert [c.name for c in result.columns] == ["id", "name"]
+    assert result.rows == [[1, "Ada"], [2, "Lin"]]
+
+
+async def test_missing_exposure_fails_closed(
+    env: tuple[LocalFileStore, SourceContext, Settings],
+) -> None:
+    _, ctx, settings = env
+    engine = FilesEngine()
+    for exposed in (None, {}, {"main.nope": ["x"]}, {"other.sales": ["region"]}):
+        bare = make_ctx(settings, ctx.tenant_id, ctx.source_id, exposed)
+        with pytest.raises(ConnectorError, match="No tables are exposed"):
+            await engine.run_query(bare, "SELECT 1", max_rows=10)

@@ -70,12 +70,40 @@ def assign_actions(names: list[str]) -> dict[str, str]:
     return out
 
 
-def _schema_problem(schema: dict[str, Any]) -> str | None:
+MAX_PATTERN = 200
+_META_SCHEMA = re.compile(r"^https?://json-schema\.org/[A-Za-z0-9/_.-]*#?$")
+
+
+def _unsafe_keyword(node: Any) -> str | None:
+    """Anything that could make a validator fetch a URL (or a huge regex): external
+    $ref/$dynamicRef, URL $id/$schema other than the standard meta-schemas."""
+    if isinstance(node, list):
+        return next((p for p in map(_unsafe_keyword, node) if p), None)
+    if not isinstance(node, dict):
+        return None
+    for key in ("$ref", "$dynamicRef"):
+        ref = node.get(key)
+        if ref is not None and not (isinstance(ref, str) and ref.startswith("#")):
+            return f"{key} must be a local '#...' reference"
+    for key in ("$id", "$schema"):
+        value = node.get(key)
+        if value is not None and not (isinstance(value, str) and _META_SCHEMA.match(value)):
+            return f"{key} pointing outside the schema isn't allowed"
+    pattern = node.get("pattern")
+    if isinstance(pattern, str) and len(pattern) > MAX_PATTERN:
+        return "pattern is too long"
+    return next((p for p in map(_unsafe_keyword, node.values()) if p), None)
+
+
+def schema_problem(schema: dict[str, Any]) -> str | None:
     if len(json.dumps(schema, default=str)) > MAX_SCHEMA_CHARS:
         return "input schema is too large"
+    unsafe = _unsafe_keyword(schema)
+    if unsafe:
+        return unsafe
     try:
         check_schema(schema)
-    except ValueError as exc:
+    except Exception as exc:
         return str(exc)[:200]
     return None
 
@@ -109,7 +137,7 @@ def _tool_object(tool: types.Tool, action: str) -> ObjectInfo:
         "input_schema": schema,
         "annotations": annotations,
     }
-    problem = _schema_problem(schema)
+    problem = schema_problem(schema)
     if problem:
         meta["invalid"] = problem
     return ObjectInfo(

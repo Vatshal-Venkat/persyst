@@ -6,9 +6,10 @@ The pipeline comes from the LLM, so it is untrusted (invariant 3). We:
 - reject write/server-side-code operators ($out, $merge, $function, $accumulator, $where, ...)
   anywhere in the tree, including inside $facet / $lookup / $unionWith sub-pipelines and $expr;
 - only allow exposed collections, including in $lookup / $graphLookup / $unionWith;
-- reject references to hidden fields, and on top of that strip hidden fields at the source
-  (a leading `$unset`, also inside joined collections), so whole-document tricks like
-  `$$ROOT` or `$getField` still can't reach them;
+- reject references to hidden fields, and on top of that keep ONLY visible fields at the
+  source (an inclusion `$project` at every collection entry point, also for joined
+  collections), so undiscovered fields and whole-document tricks like `$$ROOT` or
+  `$getField` can't reach anything else;
 - convert a small set of extended-JSON values ($oid, $date, $numberDecimal, $numberLong) so
   the model can filter by ObjectId or date;
 - append `{$limit: max_rows + 1}` so truncation can be detected.
@@ -99,10 +100,20 @@ _VAR_ROOT = re.compile(r"^\$\$(ROOT|CURRENT)(\.(.+))?$")
 
 
 @dataclass(frozen=True)
-class MongoPolicy:
-    """What the model may touch: exposed collection -> hidden field paths."""
+class FieldPolicy:
+    """Field paths of one collection: `visible` is the allowlist (only these survive the
+    projection we prepend); `hidden` are known fields the admin hid (rejected with a clear
+    message when referenced)."""
 
-    collections: dict[str, frozenset[str]]
+    visible: frozenset[str]
+    hidden: frozenset[str] = frozenset()
+
+
+@dataclass(frozen=True)
+class MongoPolicy:
+    """What the model may touch: exposed collection -> its fields."""
+
+    collections: dict[str, FieldPolicy]
     max_rows: int
     max_stages: int = MAX_STAGES
 
@@ -110,7 +121,7 @@ class MongoPolicy:
 @dataclass(frozen=True)
 class ValidatedPipeline:
     collection: str
-    pipeline: list[dict[str, Any]]  # what we execute (hidden-field unsets, ext JSON, limit)
+    pipeline: list[dict[str, Any]]  # what we execute (allowlist projections, ext JSON, limit)
     display: list[Any]  # what we show: the model's pipeline + our limit (no hidden names)
 
 
@@ -132,13 +143,51 @@ def is_hidden(path: str, hidden: frozenset[str]) -> bool:
     return any(path == h or path.startswith(h + ".") for h in hidden)
 
 
-def minimal_unset(hidden: frozenset[str]) -> list[str]:
-    """Hidden paths without those already covered by a hidden ancestor ($unset rejects
-    overlapping paths like ['a', 'a.b'])."""
-    out = []
-    for path in sorted(hidden):
-        if not any(path.startswith(other + ".") for other in hidden if other != path):
-            out.append(path)
+NO_FIELDS = "__persyst_no_visible_fields"
+
+
+def visible_leaves(fields: FieldPolicy) -> list[str]:
+    """Visible paths with no known sub-fields (so projecting them can't drag along hidden
+    or known children), excluding anything inside a hidden field. No path is a prefix of
+    another, so the projection has no path collisions."""
+    known = fields.visible | fields.hidden
+    return sorted(
+        path
+        for path in fields.visible
+        if not is_hidden(path, fields.hidden)
+        and not any(other.startswith(path + ".") for other in known)
+    )
+
+
+def allowlist_projection(fields: FieldPolicy) -> dict[str, Any]:
+    """Inclusion $project keeping only visible fields. Undiscovered fields, hidden fields
+    and keys that can't be addressed (containing '.' or starting with '$') are dropped."""
+    leaves = visible_leaves(fields)
+    spec: dict[str, Any] = {path: 1 for path in leaves}
+    if "_id" not in spec and not any(p.startswith("_id.") for p in leaves):
+        spec["_id"] = 0
+    if not any(value == 1 for value in spec.values()):
+        spec[NO_FIELDS] = 1  # nothing visible: include a missing field -> {}
+    return {"$project": spec}
+
+
+def visible_top_level(fields: FieldPolicy) -> list[str]:
+    """Top-level keys that may be kept whole (no known sub-fields)."""
+    return [p for p in visible_leaves(fields) if "." not in p]
+
+
+def strip_hidden(value: Any, hidden: frozenset[str], prefix: str = "") -> Any:
+    """Safety net on output documents: drop known-hidden paths (through arrays too)."""
+    if isinstance(value, list):
+        return [strip_hidden(v, hidden, prefix) for v in value]
+    if not isinstance(value, dict):
+        return value
+    out = {}
+    for key, inner in value.items():
+        path = f"{prefix}{key}"
+        if path in hidden:
+            continue
+        out[key] = strip_hidden(inner, hidden, path + ".")
     return out
 
 
@@ -179,9 +228,33 @@ def _denied(op: str) -> ToolRejected:
 class _RefChecker:
     """Finds field references and rejects those to hidden fields."""
 
-    def __init__(self, collection: str, hidden: frozenset[str]) -> None:
+    def __init__(self, collection: str, fields: FieldPolicy) -> None:
         self.collection = collection
-        self.hidden = hidden
+        self.hidden = fields.hidden
+        self.fields = fields
+
+    def raw_path(self, path: str) -> None:
+        """Join keys are evaluated on the joined collection's raw documents (before our
+        projection), so they must be visible fields, not just "not hidden"."""
+        self.path(path)
+        norm = normalize_path(path)
+        leaves = visible_leaves(self.fields)
+        if not any(norm == leaf or norm.startswith(leaf + ".") for leaf in leaves):
+            raise _reject(
+                "unknown_field",
+                f"'{path}' is not a listed field of '{self.collection}' and can't be used to join.",
+            )
+
+    def raw_keys(self, value: Any) -> None:
+        if isinstance(value, dict):
+            for key, inner in value.items():
+                if not key.startswith("$"):
+                    self.raw_path(key)
+                self.raw_keys(inner)
+        elif isinstance(value, list):
+            for inner in value:
+                self.raw_keys(inner)
+        self.strings(value)
 
     def path(self, path: str) -> None:
         if self.hidden and is_hidden(path, self.hidden):
@@ -329,7 +402,7 @@ class _Validator:
                     "invalid_pipeline", "$lookup needs both 'localField' and 'foreignField'."
                 )
             refs.path(local)
-            _RefChecker(foreign, self.policy.collections[foreign]).path(remote)
+            _RefChecker(foreign, self.policy.collections[foreign]).raw_path(remote)
         elif "pipeline" not in body:
             raise _reject(
                 "invalid_pipeline", "$lookup needs localField/foreignField or a pipeline."
@@ -363,10 +436,13 @@ class _Validator:
             if not isinstance(body.get(key), str) or not body[key]:
                 raise _reject("invalid_pipeline", f"$graphLookup needs '{key}'.")
         foreign_refs = _RefChecker(foreign, self.policy.collections[foreign])
-        foreign_refs.path(body["connectFromField"])
-        foreign_refs.path(body["connectToField"])
+        foreign_refs.raw_path(body["connectFromField"])
+        foreign_refs.raw_path(body["connectToField"])
+        depth = body.get("depthField")
+        if depth is not None and (not isinstance(depth, str) or depth.startswith("$")):
+            raise _reject("invalid_pipeline", "$graphLookup 'depthField' takes a field name.")
         if "restrictSearchWithMatch" in body:
-            foreign_refs.keys(body["restrictSearchWithMatch"])
+            foreign_refs.raw_keys(body["restrictSearchWithMatch"])
         refs.strings(body.get("startWith"))
 
 
@@ -382,17 +458,20 @@ def _union_parts(body: Any) -> tuple[Any, Any]:
 
 
 class _Rewriter:
-    """Builds the executed pipeline: strips hidden fields at every collection entry point
-    and converts extended-JSON values."""
+    """Builds the executed pipeline: an allowlist projection at every collection entry
+    point (main collection, $lookup / $unionWith sub-pipelines, $graphLookup results), and
+    extended-JSON values converted."""
 
     def __init__(self, policy: MongoPolicy) -> None:
         self.policy = policy
 
     def pipeline(self, stages: list[Any], collection: str) -> list[dict[str, Any]]:
+        out = [allowlist_projection(self.policy.collections[collection])]
+        out.extend(self.stages(stages, collection))
+        return out
+
+    def stages(self, stages: list[Any], collection: str) -> list[dict[str, Any]]:
         out: list[dict[str, Any]] = []
-        hidden = minimal_unset(self.policy.collections[collection])
-        if hidden:
-            out.append({"$unset": hidden})
         for stage in stages:
             out.extend(self.stage(stage, collection))
         return out
@@ -400,32 +479,40 @@ class _Rewriter:
     def stage(self, stage: dict[str, Any], collection: str) -> list[dict[str, Any]]:
         ((name, body),) = stage.items()
         if name == "$facet":
-            # Facet inputs are this pipeline's documents, already stripped.
-            return [{name: {k: self.sub(v, collection, strip=False) for k, v in body.items()}}]
+            # Facet inputs are this pipeline's documents, already projected.
+            return [{name: {k: self.stages(v, collection) for k, v in body.items()}}]
         if name == "$lookup":
+            # Joined documents always pass through the joined collection's projection.
+            # (localField/foreignField together with a pipeline needs MongoDB 5.0+.)
             foreign = body["from"]
             new = {k: _convert(v) for k, v in body.items() if k != "pipeline"}
-            if "pipeline" in body:
-                new["pipeline"] = self.pipeline(body["pipeline"], foreign)
-            return [{name: new}, *self._strip_joined(body["as"], foreign)]
+            new["pipeline"] = self.pipeline(body.get("pipeline") or [], foreign)
+            return [{name: new}]
         if name == "$graphLookup":
-            return [{name: _convert(body)}, *self._strip_joined(body["as"], body["from"])]
+            return [{name: _convert(body)}, self._filter_graph(body)]
         if name == "$unionWith":
             coll, sub = _union_parts(body)
             return [{name: {"coll": coll, "pipeline": self.pipeline(sub or [], coll)}}]
         return [{name: _convert(body)}]
 
-    def sub(self, stages: list[Any], collection: str, *, strip: bool) -> list[dict[str, Any]]:
-        if strip:
-            return self.pipeline(stages, collection)
-        out: list[dict[str, Any]] = []
-        for stage in stages:
-            out.extend(self.stage(stage, collection))
-        return out
-
-    def _strip_joined(self, as_field: str, foreign: str) -> list[dict[str, Any]]:
-        hidden = minimal_unset(self.policy.collections[foreign])
-        return [{"$unset": [f"{as_field}.{h}" for h in hidden]}] if hidden else []
+    def _filter_graph(self, body: dict[str, Any]) -> dict[str, Any]:
+        """$graphLookup has no sub-pipeline: keep only visible top-level keys of each found
+        document (objects with known sub-fields are dropped whole: conservative)."""
+        allowed = visible_top_level(self.policy.collections[body["from"]])
+        if isinstance(body.get("depthField"), str):
+            allowed.append(body["depthField"])
+        as_field = body["as"]
+        keep = {
+            "$arrayToObject": {
+                "$filter": {
+                    "input": {"$objectToArray": "$$found"},
+                    "as": "kv",
+                    "cond": {"$in": ["$$kv.k", allowed]},
+                }
+            }
+        }
+        mapped = {"$map": {"input": f"${as_field}", "as": "found", "in": keep}}
+        return {"$set": {as_field: mapped}}
 
 
 def _convert(value: Any) -> Any:

@@ -10,21 +10,43 @@ import pytest
 from bson import Decimal128, Int64, ObjectId
 
 from app.connectors.engines.document.validator import (
+    FieldPolicy,
     MongoPolicy,
+    allowlist_projection,
     display_query,
-    minimal_unset,
+    strip_hidden,
     validate_pipeline,
 )
 from app.connectors.sdk import ToolRejected
 
+ORDERS = FieldPolicy(
+    visible=frozenset(
+        {"_id", "status", "total", "user_id", "uid", "sku", "customer", "customer.name", "items"}
+    ),
+    hidden=frozenset({"card_number", "customer.email"}),
+)
+USERS = FieldPolicy(
+    visible=frozenset({"_id", "name", "manager_id", "boss", "a"}),
+    hidden=frozenset({"password_hash"}),
+)
+PRODUCTS = FieldPolicy(visible=frozenset({"_id", "sku", "name", "active"}))
 POLICY = MongoPolicy(
-    collections={
-        "orders": frozenset({"card_number", "customer.email"}),
-        "users": frozenset({"password_hash"}),
-        "products": frozenset(),
-    },
+    collections={"orders": ORDERS, "users": USERS, "products": PRODUCTS},
     max_rows=100,
 )
+ORDERS_PROJECTION = {
+    "$project": {
+        "_id": 1,
+        "customer.name": 1,
+        "items": 1,
+        "sku": 1,
+        "status": 1,
+        "total": 1,
+        "uid": 1,
+        "user_id": 1,
+    }
+}
+USERS_PROJECTION = {"$project": {"_id": 1, "a": 1, "boss": 1, "manager_id": 1, "name": 1}}
 
 
 def ok(pipeline: list[Any], collection: str = "orders") -> list[dict[str, Any]]:
@@ -312,7 +334,8 @@ def test_hidden_field_references_are_rejected(pipeline: list[Any]) -> None:
 
 
 def test_array_index_paths_are_normalized() -> None:
-    policy = MongoPolicy(collections={"orders": frozenset({"items.cost"})}, max_rows=10)
+    fields = FieldPolicy(visible=frozenset({"items.sku"}), hidden=frozenset({"items.cost"}))
+    policy = MongoPolicy(collections={"orders": fields}, max_rows=10)
     with pytest.raises(ToolRejected) as info:
         validate_pipeline("orders", [{"$match": {"items.0.cost": 1}}], policy)
     assert info.value.code == "hidden_field"
@@ -325,7 +348,7 @@ def test_sibling_and_parent_fields_stay_usable() -> None:
     ok([{"$match": {"items.card_number": "x"}}])  # a different field than top-level card_number
 
 
-def test_hidden_fields_are_stripped_at_every_entry_point() -> None:
+def test_only_visible_fields_survive_at_every_entry_point() -> None:
     executed = ok(
         [
             {"$lookup": {"from": "users", "localField": "uid", "foreignField": "_id", "as": "u"}},
@@ -337,29 +360,95 @@ def test_hidden_fields_are_stripped_at_every_entry_point() -> None:
                     "connectFromField": "boss",
                     "connectToField": "_id",
                     "as": "w",
+                    "depthField": "depth",
                 }
             },
             {"$unionWith": "users"},
             {"$replaceWith": "$$ROOT"},
         ]
     )
-    assert executed[0] == {"$unset": ["card_number", "customer.email"]}
-    assert executed[2] == {"$unset": ["u.password_hash"]}
-    assert executed[3]["$lookup"]["pipeline"][0] == {"$unset": ["password_hash"]}
-    assert executed[4] == {"$unset": ["v.password_hash"]}
-    assert executed[6] == {"$unset": ["w.password_hash"]}
-    assert executed[7] == {
-        "$unionWith": {"coll": "users", "pipeline": [{"$unset": ["password_hash"]}]}
+    assert executed[0] == ORDERS_PROJECTION
+    # localField/foreignField lookups get the joined collection's projection as a pipeline.
+    assert executed[1]["$lookup"]["pipeline"] == [USERS_PROJECTION]
+    assert executed[2]["$lookup"]["pipeline"] == [USERS_PROJECTION, {"$limit": 1}]
+    found = executed[4]["$set"]["w"]["$map"]
+    assert found["input"] == "$w"
+    allowed = found["in"]["$arrayToObject"]["$filter"]["cond"]["$in"][1]
+    assert allowed == ["_id", "a", "boss", "manager_id", "name", "depth"]
+    assert executed[5] == {"$unionWith": {"coll": "users", "pipeline": [USERS_PROJECTION]}}
+    assert "password_hash" not in str(executed)
+
+
+def test_projection_keeps_top_most_visible_leaves_without_collisions() -> None:
+    fields = FieldPolicy(
+        visible=frozenset({"customer", "customer.name", "customer.address", "tags"}),
+        hidden=frozenset({"customer.email", "_id"}),
+    )
+    # "customer" has known children, so only its visible children are projected;
+    # undiscovered children of customer (and every unknown top-level field) are dropped.
+    assert allowlist_projection(fields) == {
+        "$project": {"customer.address": 1, "customer.name": 1, "tags": 1, "_id": 0}
     }
 
 
-def test_no_unset_without_hidden_fields() -> None:
-    executed = ok([{"$match": {"active": True}}], collection="products")
-    assert executed == [{"$match": {"active": True}}, {"$limit": 101}]
+def test_projection_with_nothing_visible_returns_empty_documents() -> None:
+    projection = allowlist_projection(FieldPolicy(visible=frozenset(), hidden=frozenset({"x"})))
+    assert projection["$project"]["_id"] == 0
+    assert any(v == 1 for v in projection["$project"].values())  # inclusion, not exclusion
 
 
-def test_minimal_unset_drops_paths_covered_by_a_parent() -> None:
-    assert minimal_unset(frozenset({"a", "a.b", "c.d", "ab"})) == ["a", "ab", "c.d"]
+def test_visible_children_of_a_hidden_parent_are_not_projected() -> None:
+    fields = FieldPolicy(visible=frozenset({"a.b", "c"}), hidden=frozenset({"a"}))
+    assert allowlist_projection(fields)["$project"] == {"c": 1, "_id": 0}
+
+
+def test_unknown_fields_are_allowed_but_simply_absent() -> None:
+    # Not hidden, not visible: the reference passes validation; the projection that runs
+    # first has already removed the field, so it matches/returns nothing.
+    executed = ok([{"$project": {"password": 1}}, {"$match": {"ssn": {"$exists": True}}}])
+    assert executed[0] == ORDERS_PROJECTION
+    assert "password" not in executed[0]["$project"]
+
+
+@pytest.mark.parametrize(
+    "stage",
+    [
+        {"$lookup": {"from": "users", "localField": "uid", "foreignField": "secret", "as": "u"}},
+        {
+            "$graphLookup": {
+                "from": "users",
+                "startWith": "$uid",
+                "connectFromField": "secret",
+                "connectToField": "_id",
+                "as": "c",
+            }
+        },
+        {
+            "$graphLookup": {
+                "from": "users",
+                "startWith": "$uid",
+                "connectFromField": "boss",
+                "connectToField": "_id",
+                "as": "c",
+                "restrictSearchWithMatch": {"ssn": "1"},
+            }
+        },
+    ],
+)
+def test_join_keys_on_raw_documents_must_be_visible(stage: dict[str, Any]) -> None:
+    # These run on the joined collection's raw documents, before our projection.
+    assert rejected([stage]) == "unknown_field"
+
+
+def test_strip_hidden_safety_net() -> None:
+    doc = {
+        "a": 1,
+        "card_number": "x",
+        "customer": {"name": "A", "email": "e"},
+        "rows": [{"customer": {"email": "e"}}],
+    }
+    out = strip_hidden(doc, frozenset({"card_number", "customer.email"}))
+    assert out == {"a": 1, "customer": {"name": "A"}, "rows": [{"customer": {"email": "e"}}]}
 
 
 # ---------------------------------------------------------------- malformed / oversized
@@ -438,7 +527,7 @@ def test_extended_json_values_are_converted() -> None:
         ],
         collection="products",
     )
-    match = executed[0]["$match"]
+    match = executed[1]["$match"]
     assert match["_id"]["$in"][0] == ObjectId("65a1b2c3d4e5f60718293a4b")
     assert match["created_at"]["$gte"] == dt.datetime(2026, 1, 1, tzinfo=dt.UTC)
     assert match["updated_at"]["$lt"] == dt.datetime(2026, 1, 1, tzinfo=dt.UTC)
@@ -456,4 +545,4 @@ def test_bad_extended_json_values(value: dict[str, Any]) -> None:
 
 def test_naive_dates_are_utc() -> None:
     executed = ok([{"$match": {"d": {"$date": "2026-03-01"}}}], collection="products")
-    assert executed[0]["$match"]["d"] == dt.datetime(2026, 3, 1, tzinfo=dt.UTC)
+    assert executed[1]["$match"]["d"] == dt.datetime(2026, 3, 1, tzinfo=dt.UTC)

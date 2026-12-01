@@ -1,0 +1,33 @@
+- id: sqlserver
+  name: Microsoft SQL Server
+  category: databases
+  engine: sql
+  profile: mssql
+  order: 30
+  description: Ask questions about any Microsoft SQL Server database.
+  docs_url: https://learn.microsoft.com/sql/relational-databases/security/authentication-access/create-a-database-user
+  keywords: [mssql, sql server, tsql, t-sql]
+  defaults: {port: 1433, sslmode: require}
+  help: |
+    Create a read-only login for Persyst (SQL authentication; connect by port, not host\instance):
+
+      CREATE LOGIN persyst_reader WITH PASSWORD = '<strong password>';
+      USE <db>;
+      CREATE USER persyst_reader FOR LOGIN persyst_reader;
+      ALTER ROLE db_datareader ADD MEMBER persyst_reader;
+
+- id: azure-sql
+  name: Azure SQL Database
+  category: databases
+  engine: sql
+  profile: mssql
+  order: 31
+  description: Azure SQL Database or Azure SQL Managed Instance (public endpoint).
+  docs_url: https://learn.microsoft.com/azure/azure-sql/database/logins-create-manage
+  keywords: [azure, azure sql, mssql, sql server, tsql]
+  defaults: {port: 1433, sslmode: verify-full}
+  help: |
+    Allow Persyst's egress IPs in the server firewall, then in your database run:
+
+      CREATE USER persyst_reader WITH PASSWORD = '<strong password>';
+      ALTER ROLE db_datareader ADD MEMBER persyst_reader;

@@ -69,6 +69,27 @@ def _clean_error(exc: Exception, store: FileStore, tables: dict[str, Path]) -> s
     return text[:500]
 
 
+def _visible_tables(
+    ctx: SourceContext, tables: dict[str, Path]
+) -> dict[str, tuple[Path, list[str]]]:
+    """Exposed tables with only their visible columns, from ctx.extras["exposed_columns"]
+    ({"main.sales": ["id", "amount"]}). Missing or malformed -> nothing (fail closed)."""
+    exposed = ctx.extras.get("exposed_columns")
+    if not isinstance(exposed, dict):
+        raise ConnectorError("No tables are exposed for this source.", stage="query")
+    out: dict[str, tuple[Path, list[str]]] = {}
+    for path, columns in exposed.items():
+        namespace, _, name = str(path).lower().partition(".")
+        if namespace != NAMESPACE or name not in tables or not isinstance(columns, list):
+            continue
+        cols = [str(c) for c in columns if isinstance(c, str)]
+        if cols:
+            out[name] = (tables[name], cols)
+    if not out:
+        raise ConnectorError("No tables are exposed for this source.", stage="query")
+    return out
+
+
 class FilesEngine(SqlQueryEngine):
     key = "files"
     config_model = FilesConfig
@@ -134,11 +155,12 @@ class FilesEngine(SqlQueryEngine):
     async def run_query(self, ctx: SourceContext, sql: str, max_rows: int) -> QueryResult:
         """Execute an already-validated SELECT. Raises ConnectorError with a safe message."""
         store, tables = self._tables(ctx)
+        visible = _visible_tables(ctx, tables)
         started = time.perf_counter()
         holder: list[duckdb.DuckDBPyConnection] = []
 
         def work() -> tuple[list[tuple[str, str]], list[tuple[Any, ...]]]:
-            conn = locked_connection(views=tables)
+            conn = locked_connection(tables=visible)
             holder.append(conn)
             try:
                 cur = conn.execute(sql)

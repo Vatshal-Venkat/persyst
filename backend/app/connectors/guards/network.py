@@ -33,6 +33,11 @@ _ALWAYS_DENIED: tuple[IPNetwork, ...] = tuple(
         "ff00::/8",  # IPv6 multicast
         "::/128",
         "fd00:ec2::254/128",  # AWS IPv6 metadata
+        # IPv6 forms that embed or route to IPv4 (could reach private/metadata IPv4):
+        "64:ff9b::/96",  # NAT64 well-known prefix
+        "64:ff9b:1::/48",  # NAT64 local-use
+        "2002::/16",  # 6to4
+        "fec0::/10",  # site-local (deprecated)
     )
 )
 
@@ -75,6 +80,9 @@ class ResolvedTarget:
 def _normalize_ip(ip: IPAddress) -> IPAddress:
     if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
         return ip.ipv4_mapped
+    # IPv4-compatible (::a.b.c.d, deprecated): judge it as the IPv4 address it carries.
+    if isinstance(ip, ipaddress.IPv6Address) and 1 < int(ip) < 2**32:
+        return ipaddress.IPv4Address(int(ip))
     return ip
 
 

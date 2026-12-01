@@ -1,0 +1,35 @@
+- id: snowflake
+  name: Snowflake
+  category: warehouses
+  engine: snowflake
+  order: 40
+  description: Ask questions about a Snowflake database, read-only, on a warehouse you choose.
+  docs_url: https://docs.snowflake.com/en/user-guide/key-pair-auth
+  keywords: [snowflake, warehouse, data warehouse]
+  defaults: {schema_name: PUBLIC, auth_method: key_pair}
+  field_labels: {username: Service user}
+  help: |
+    Create a read-only role, a small warehouse and a service user for Persyst
+    (run as SECURITYADMIN / SYSADMIN; replace ANALYTICS with your database):
+
+      CREATE ROLE PERSYST_READER;
+      CREATE WAREHOUSE PERSYST_WH WAREHOUSE_SIZE = XSMALL AUTO_SUSPEND = 60
+        AUTO_RESUME = TRUE INITIALLY_SUSPENDED = TRUE;
+      GRANT USAGE ON WAREHOUSE PERSYST_WH TO ROLE PERSYST_READER;
+      GRANT USAGE ON DATABASE ANALYTICS TO ROLE PERSYST_READER;
+      GRANT USAGE ON ALL SCHEMAS IN DATABASE ANALYTICS TO ROLE PERSYST_READER;
+      GRANT SELECT ON ALL TABLES IN DATABASE ANALYTICS TO ROLE PERSYST_READER;
+      GRANT SELECT ON ALL VIEWS IN DATABASE ANALYTICS TO ROLE PERSYST_READER;
+      GRANT SELECT ON FUTURE TABLES IN DATABASE ANALYTICS TO ROLE PERSYST_READER;
+      GRANT SELECT ON FUTURE VIEWS IN DATABASE ANALYTICS TO ROLE PERSYST_READER;
+
+      CREATE USER PERSYST_SVC TYPE = SERVICE DEFAULT_ROLE = PERSYST_READER
+        DEFAULT_WAREHOUSE = PERSYST_WH RSA_PUBLIC_KEY = '<public key, without BEGIN/END lines>';
+      GRANT ROLE PERSYST_READER TO USER PERSYST_SVC;
+
+    Generate the key pair with:
+      openssl genrsa 2048 | openssl pkcs8 -topk8 -inform PEM -out rsa_key.p8 -nocrypt
+      openssl rsa -in rsa_key.p8 -pubout -out rsa_key.pub
+    Paste rsa_key.p8 here. If you use a network policy, allow our egress IPs.
+    Snowflake has no read-only session mode, so the read-only role matters: Persyst warns if
+    the role can write or owns objects.
