@@ -31,7 +31,10 @@ Notes for Claude (and humans) working in this repo. Keep this file short and cur
   - Shared core: `sdk.ToolEngine` / `SqlQueryEngine`, `guards/http.py` (SSRF-guarded httpx: pinned IP, no redirects, size cap), `guards/args.py` (JSON Schema check of every model tool call), preset `spec` / `field_labels` / `required_fields`, exposure `fingerprint` + `confirm` (drift gate for MCP tools and confirmed objects).
   - Chat: OpenAI **Responses API** provider (`app/llm/openai_responses.py`, `store=false`, encrypted reasoning replayed between tool rounds); model `gpt-6.2-sol`. Chat Completions adapter kept behind `PERSYST_OPENAI_API_STYLE=chat_completions`.
   - 587 tests green. MongoDB is fake-client tested only (no server locally).
-- **Next candidates:** background worker (health checks, schema sync), nightly real-model eval set, pool manager, S3 file store.
+- **M3 security review fixes (2026-12-01):** whole-row/nameless column access blocked in the SQL validator; JSON Schema never fetches remote `$ref`s; Mongo hidden fields are an allowlist projection; DuckDB only loads exposed/visible columns; drift re-approval + stale-view (`fingerprint`) checks; credentials cleared when a source's destination changes; ASGI body-size limit; JQL backslash escapes rejected.
+- **M4 built (2026-12-01):** SQL Server (`mssql` profile, python-tds, `sqlserver`/`azure-sql`), Snowflake and BigQuery engines (dry-run cost cap), beta presets Confluence/Slack/HubSpot/Notion, real-model eval suite (`uv run python -m evals.run`: 87% accuracy, red-team 17/17), `/api/v1/metrics` (opt-in), `scripts/load_test.py`, `docs/OPERATIONS.md`. Untested against live SQL Server/Snowflake/BigQuery/SaaS accounts.
+- 867 backend + 46 frontend tests green.
+- **Next candidates:** live checks with real accounts, master-key rotation + KMS provider, S3 file store, retention purge job, background worker (health checks, schema sync), pool manager.
 - **Frontend built (2026-11-30):** `frontend/` Vite + React 19 SPA per FRONTEND_LOOK.md.
   - Covers every flow: auth, chat (SSE), and Connect (catalog, wizard, source detail, requests, people, usage, audit), plus the platform console.
   - three.js metaball orbs (lazy-loaded, SVG fallback), GSAP, Lenis.

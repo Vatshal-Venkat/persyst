@@ -20,6 +20,7 @@ function obj(patch: Partial<SchemaObject> & Pick<SchemaObject, "path" | "kind">)
     requires_confirmation: false,
     confirmed: false,
     needs_review: false,
+    fingerprint: `fp-${patch.path}`,
     ...patch,
   };
 }
@@ -67,7 +68,7 @@ describe("<DataTree>", () => {
     expect(save).toBeEnabled();
     await userEvent.click(save);
     expect(onSave).toHaveBeenCalledWith({
-      objects: [{ path: "create_issue", description: null, synonyms: [], columns: [], confirm: true }],
+      objects: [{ path: "create_issue", description: null, synonyms: [], columns: [], confirm: true, fingerprint: "fp-create_issue" }],
     });
   });
 

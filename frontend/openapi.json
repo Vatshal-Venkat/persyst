@@ -33,7 +33,7 @@
           "health"
         ],
         "summary": "Readyz",
-        "description": "Readiness: dependencies reachable. Drives the UI status orb.",
+        "description": "Readiness: dependencies reachable. Drives the UI status orb.\n\nDB down -> 503 (take the task out of the load balancer). LLM not configured -> 200\n\"degraded\": everything but chat works, so the task should still serve traffic.",
         "operationId": "readyz_api_v1_readyz_get",
         "responses": {
           "200": {
@@ -3145,6 +3145,18 @@
             "type": "boolean",
             "title": "Confirm",
             "default": false
+          },
+          "fingerprint": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fingerprint"
           }
         },
         "type": "object",
@@ -3407,6 +3419,22 @@
               }
             ],
             "title": "Database"
+          },
+          "llm": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "configured",
+                  "demo",
+                  "not_configured"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Llm"
           }
         },
         "type": "object",
@@ -4427,6 +4455,11 @@
             "type": "boolean",
             "title": "Needs Review",
             "default": false
+          },
+          "fingerprint": {
+            "type": "string",
+            "title": "Fingerprint",
+            "default": ""
           }
         },
         "type": "object",

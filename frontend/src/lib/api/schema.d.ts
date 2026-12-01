@@ -34,6 +34,9 @@ export interface paths {
         /**
          * Readyz
          * @description Readiness: dependencies reachable. Drives the UI status orb.
+         *
+         *     DB down -> 503 (take the task out of the load balancer). LLM not configured -> 200
+         *     "degraded": everything but chat works, so the task should still serve traffic.
          */
         get: operations["readyz_api_v1_readyz_get"];
         put?: never;
@@ -1180,6 +1183,8 @@ export interface components {
              * @default false
              */
             confirm: boolean;
+            /** Fingerprint */
+            fingerprint?: string | null;
         };
         /** FileColumnOut */
         FileColumnOut: {
@@ -1278,6 +1283,8 @@ export interface components {
             status: "up" | "degraded" | "down";
             /** Database */
             database?: ("up" | "down") | null;
+            /** Llm */
+            llm?: ("configured" | "demo" | "not_configured") | null;
         };
         /** InvitationOut */
         InvitationOut: {
@@ -1676,6 +1683,11 @@ export interface components {
              * @default false
              */
             needs_review: boolean;
+            /**
+             * Fingerprint
+             * @default
+             */
+            fingerprint: string;
         };
         /** SchemaOut */
         SchemaOut: {

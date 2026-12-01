@@ -60,7 +60,9 @@ export function FilesPanel({
     }
     setBusy(null);
     if (added.length) {
-      const fresh = await filesApi.list(sourceId).catch(() => [...(list.data ?? []), ...added]);
+      // The list endpoint doesn't include row counts; keep the ones the upload returned.
+      const listed = await filesApi.list(sourceId).catch(() => [...(list.data ?? []), ...added]);
+      const fresh = listed.map((f) => ({ ...f, rows: f.rows ?? added.find((a) => a.id === f.id)?.rows ?? null }));
       list.setData(fresh);
       setMessage(`Added ${added.map((f) => f.table_name).join(", ")}.`);
       onChanged?.(fresh, added);

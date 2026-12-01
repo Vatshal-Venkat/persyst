@@ -17,6 +17,7 @@ interface ObjState {
   exposed: boolean;
   /** Admin ticked "This doesn't modify data" for the current definition. */
   confirm: boolean;
+  fingerprint: string | null;
   description: string;
   synonyms: string;
   columns: Record<string, { hidden: boolean; description: string }>;
@@ -28,6 +29,7 @@ function initState(objects: SchemaObject[]): Record<string, ObjState> {
     out[o.path] = {
       exposed: o.exposed,
       confirm: false,
+      fingerprint: o.fingerprint ?? null,
       description: o.description ?? "",
       synonyms: o.synonyms.join(", "),
       columns: Object.fromEntries(o.columns.map((c) => [c.name, { hidden: c.hidden, description: c.description ?? "" }])),
@@ -51,6 +53,8 @@ export function toExposure(state: Record<string, ObjState>): ExposureIn {
           .filter(([, c]) => c.hidden || c.description.trim())
           .map(([name, c]) => ({ name, hidden: c.hidden, description: c.description.trim() || null })),
         confirm: s.confirm,
+        // Pin the definition the admin reviewed (backend ignores it if absent).
+        ...(s.fingerprint ? { fingerprint: s.fingerprint } : {}),
       })),
   };
 }
@@ -300,7 +304,19 @@ function Row({
         </div>
       )}
 
-      {mustConfirm && (
+      {mustConfirm && !o.requires_confirmation && (
+        <div className="tree-inline">
+          <div className="tree-confirm" role="group" aria-label={`Review changes to ${o.name}`}>
+            <Checkbox checked={s.confirm} onChange={(v) => patch((x) => ({ ...x, confirm: v }))} label={<strong>Changed since approved — I've reviewed it</strong>} />
+            {serverError && (
+              <div className="field-msg" role="alert">
+                {serverError}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+      {mustConfirm && o.requires_confirmation && (
         <div className="tree-inline">
           <div className="tree-confirm" role="group" aria-label={`Confirm ${o.name} is read-only`}>
             <p>

@@ -252,7 +252,13 @@ function DataTab({
     try {
       await fn();
     } catch (e) {
-      setError(e instanceof ApiError ? e : new ApiError(0, "network", "Something went wrong."));
+      const err = e instanceof ApiError ? e : new ApiError(0, "network", "Something went wrong.");
+      if (err.code === "schema_changed") {
+        // The source changed under the admin's feet: reload and let them review the new definitions.
+        await schema.reload();
+        setVersion((v) => v + 1);
+        setError(new ApiError(err.status, err.code, "Some items changed at the source while you were editing. The latest definitions are loaded below; review them and save again."));
+      } else setError(err);
     } finally {
       setBusy(null);
     }
@@ -281,7 +287,7 @@ function DataTab({
           Refresh
         </Button>
       </div>
-      <ErrorNote error={error && !error.fields.length ? error : null} />
+      <ErrorNote error={error && (!error.fields.length || error.code === "schema_changed") ? error : null} />
       {saved && (
         <div style={{ marginBottom: 12 }}>
           <Notice>Saved. The AI now sees exactly what's selected.</Notice>
@@ -361,6 +367,9 @@ function SettingsTab({
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [typed, setTyped] = useState("");
   const hidden = useMemo(() => authHiddenFields(config), [config]);
+  // Changing where the source points clears its stored credentials (backend rule).
+  const ADDRESS_KEYS = ["host", "port", "base_url", "url", "openapi_url", "account", "scheme"];
+  const addressChanged = ADDRESS_KEYS.some((k) => k in config && String(config[k] ?? "") !== String(source.config[k] ?? ""));
 
   const save = async () => {
     setBusy(true);
@@ -375,7 +384,16 @@ function SettingsTab({
       const replacing = Object.values(sec).some((v) => v !== "" && v !== undefined && v !== null);
       if (replacing) updated = await sources.replaceSecret(source.id, sec);
       setSecret({});
-      onSaved(updated, updated.status === "draft" ? "Saved. Connection details changed, so test the connection again." : "Saved.");
+      // Changing host/base_url/url clears stored credentials (backend) so they can't be sent to a new address.
+      const cleared = source.secret_fields.length > 0 && updated.secret_fields.length === 0;
+      onSaved(
+        updated,
+        cleared
+          ? "Saved. The address changed, so the stored credentials were cleared. Enter them again below, then test the connection."
+          : updated.status === "draft"
+            ? "Saved. Connection details changed, so test the connection again."
+            : "Saved.",
+      );
     } catch (e) {
       setError(e instanceof ApiError ? e : new ApiError(0, "network", "Something went wrong."));
     } finally {
@@ -406,9 +424,15 @@ function SettingsTab({
             error={error}
             errorPrefix="secret"
             idPrefix="set-sec"
-            keepSecrets
+            keepSecrets={source.secret_fields.length > 0}
             hidden={hidden.secret}
           />
+        )}
+        {addressChanged && source.secret_fields.length > 0 && (
+          <Notice tone="warning">
+            You changed the address. Saving clears the stored credentials so they're never sent to a new place; enter them again above (or
+            right after saving) and test the connection.
+          </Notice>
         )}
         <div className="actions">
           <Button variant="primary" busy={busy} onClick={() => void save()}>

@@ -172,7 +172,8 @@ export function isReadOnlyTool(o: Pick<SchemaObject, "kind" | "details">): boole
 
 /** The admin must tick "This doesn't modify data" before saving this object as exposed. */
 export function needsConfirmation(o: Pick<SchemaObject, "requires_confirmation" | "confirmed" | "needs_review">): boolean {
-  return o.requires_confirmation && (!o.confirmed || o.needs_review);
+  // needs_review: any drift-gated object must be re-approved with confirm: true.
+  return o.needs_review || (o.requires_confirmation && !o.confirmed);
 }
 
 function pluralize(word: string): string {
