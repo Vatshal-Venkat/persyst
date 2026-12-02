@@ -51,6 +51,33 @@
   margin-bottom: 16px;
 }
 
+/* Quick status strip above the connector list */
+.connectors-stats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 20px;
+  padding: 18px 0;
+  border-bottom: var(--hairline);
+  font-size: 13px;
+}
+.connectors-stat {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+/* No connectors yet: the usual Empty block, plus one-click shortcuts for common tools */
+.connectors-empty {
+  padding: 8px 0 12px;
+}
+.connectors-quickstart {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 20px;
+}
+
 /* Hairline list rows (no cards) */
 .list-row {
   display: grid;
@@ -62,6 +89,18 @@
   font-size: 14px;
   color: inherit;
   transition: background-color var(--t-fast) var(--ease);
+}
+.list-row-name {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.catalog-mark.catalog-mark-sm {
+  width: 22px;
+  height: 22px;
+  font-size: 9.5px;
+  flex: none;
 }
 a.list-row {
   border-bottom: var(--hairline);

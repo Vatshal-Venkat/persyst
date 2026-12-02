@@ -26,3 +26,15 @@ window.requestAnimationFrame ??= (cb: FrameRequestCallback) => window.setTimeout
 window.cancelAnimationFrame ??= (id: number) => window.clearTimeout(id);
 Element.prototype.scrollIntoView ??= vi.fn();
 window.scrollTo = vi.fn() as unknown as typeof window.scrollTo;
+
+// jsdom has no IntersectionObserver (our orbs use one to pause animation off-screen).
+class FakeIntersectionObserver implements IntersectionObserver {
+  readonly root = null;
+  readonly rootMargin = "";
+  readonly thresholds: ReadonlyArray<number> = [];
+  observe = vi.fn();
+  unobserve = vi.fn();
+  disconnect = vi.fn();
+  takeRecords = (): IntersectionObserverEntry[] => [];
+}
+window.IntersectionObserver ??= FakeIntersectionObserver as unknown as typeof IntersectionObserver;

@@ -1,0 +1,73 @@
+.agent-orb {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  color: var(--orb);
+}
+.agent-orb-halo {
+  position: absolute;
+  left: 50%;
+  top: 30px;
+  width: 64px;
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: var(--orb);
+  opacity: 0.12;
+  filter: blur(16px);
+  pointer-events: none;
+  animation: agent-orb-glow 2.4s var(--ease-in-out) infinite alternate;
+}
+@keyframes agent-orb-glow {
+  from {
+    opacity: 0.08;
+  }
+  to {
+    opacity: 0.18;
+  }
+}
+.agent-orb-mark {
+  position: relative;
+}
+.agent-orb-caption {
+  min-height: 20px;
+  margin-top: 6px;
+}
+.agent-orb-caption-text {
+  display: inline-block;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  color: var(--muted);
+  animation: agent-orb-caption-in var(--t) var(--ease) both;
+}
+@keyframes agent-orb-caption-in {
+  from {
+    opacity: 0;
+    filter: blur(4px);
+  }
+  to {
+    opacity: 1;
+    filter: blur(0);
+  }
+}
+.agent-orb-dots i {
+  font-style: normal;
+  animation: agent-orb-dot 1.2s var(--ease-in-out) infinite;
+}
+.agent-orb-dots i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.agent-orb-dots i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+@keyframes agent-orb-dot {
+  0%,
+  100% {
+    opacity: 0.2;
+  }
+  50% {
+    opacity: 1;
+  }
+}

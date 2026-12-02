@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import { StatusOrb } from "../../components/StatusOrb";
 import { ThemeToggle } from "../../components/ThemeToggle";
-import { Button, Empty, ErrorNote, Field, Loading, Notice, Select, Tabs, Tag, TextArea, TextInput } from "../../components/ui/ui";
+import { Button, Empty, ErrorNote, Field, Loading, Notice, PasswordInput, Select, Tabs, Tag, TextArea, TextInput } from "../../components/ui/ui";
 import { ApiError } from "../../lib/api/client";
 import { platform } from "../../lib/api/endpoints";
 import type { PlatformAdmin, RequestGroupDetail } from "../../lib/api/types";
@@ -40,7 +40,7 @@ function PlatformLogin({ onDone }: { onDone: (a: PlatformAdmin) => void }) {
           <TextInput id="p-email" value={email} onChange={(e) => setEmail(e.target.value)} autoFocus autoComplete="username" />
         </Field>
         <Field label="Password" htmlFor="p-pw">
-          <TextInput id="p-pw" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
+          <PasswordInput id="p-pw" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
         </Field>
         <Button type="submit" variant="primary" busy={login.pending} disabled={!email || !password}>
           Sign in

@@ -12,7 +12,7 @@ import {
   type TextareaHTMLAttributes,
 } from "react";
 
-import { IconCheck, IconClose, IconCopy } from "../icons";
+import { IconCheck, IconClose, IconCopy, IconEye, IconEyeOff } from "../icons";
 import "./ui.css";
 
 const SPRING = { type: "spring", stiffness: 420, damping: 36 } as const;
@@ -113,6 +113,7 @@ export function Field({
   label,
   hint,
   error,
+  success,
   required,
   children,
   htmlFor,
@@ -120,30 +121,83 @@ export function Field({
   label: string;
   hint?: ReactNode;
   error?: string;
+  /** A green, momentary "this is right" message (e.g. "Passwords match"). Monochrome-rule
+      exception, same as the connection-status colour (FRONTEND_LOOK.md). */
+  success?: string;
   required?: boolean;
   children: ReactNode;
   htmlFor?: string;
 }) {
   return (
-    <div className={`field${error ? " field-error" : ""}`}>
+    <div className={`field${error ? " field-error" : success ? " field-success" : ""}`}>
       <label className="field-label" htmlFor={htmlFor}>
         {label}
         {required && <span aria-hidden="true"> *</span>}
       </label>
       {children}
-      {error ? (
-        <div className="field-msg" role="alert">
-          {error}
-        </div>
-      ) : hint ? (
-        <div className="field-hint">{hint}</div>
-      ) : null}
+      <AnimatePresence initial={false} mode="wait">
+        {error ? (
+          <motion.div
+            key="error"
+            className="field-msg"
+            role="alert"
+            initial={{ opacity: 0, y: -4 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.15 }}
+          >
+            {error}
+          </motion.div>
+        ) : success ? (
+          <motion.div
+            key="success"
+            className="field-msg field-msg-success"
+            role="status"
+            initial={{ opacity: 0, y: -4 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.15 }}
+          >
+            <IconCheck />
+            {success}
+          </motion.div>
+        ) : hint ? (
+          <motion.div key="hint" className="field-hint" initial={false}>
+            {hint}
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
     </div>
   );
 }
 
 export function TextInput({ mono = false, className = "", ...rest }: InputHTMLAttributes<HTMLInputElement> & { mono?: boolean }) {
   return <input className={`input${mono ? " mono" : ""} ${className}`} {...rest} />;
+}
+
+/** A password field with a show/hide toggle (eye icon). Same `input` look as TextInput. */
+export function PasswordInput({
+  className = "",
+  success = false,
+  ...rest
+}: InputHTMLAttributes<HTMLInputElement> & { success?: boolean }) {
+  const [show, setShow] = useState(false);
+  const id = useId();
+  return (
+    <div className={`password-field${success ? " password-field-success" : ""}`}>
+      <input id={id} className={`input ${className}`} type={show ? "text" : "password"} {...rest} />
+      <button
+        type="button"
+        className="password-toggle"
+        tabIndex={-1}
+        aria-label={show ? "Hide password" : "Show password"}
+        aria-pressed={show}
+        onClick={() => setShow((s) => !s)}
+      >
+        {show ? <IconEyeOff /> : <IconEye />}
+      </button>
+    </div>
+  );
 }
 
 export function TextArea({ className = "", ...rest }: TextareaHTMLAttributes<HTMLTextAreaElement>) {

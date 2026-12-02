@@ -7,18 +7,84 @@
   text-align: center;
   padding: 48px 0 64px;
 }
+.empty-eyebrow {
+  margin-top: 22px;
+}
 .empty-title {
-  margin-top: 18px;
+  margin-top: 8px;
 }
 .empty-state .page-subtitle {
   margin-left: auto;
   margin-right: auto;
+  max-width: 480px;
 }
-.empty-chips {
+
+/* Quiet proof-of-life: which real sources the question will be answered from. */
+.empty-sources {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
   gap: 8px;
+  margin-top: 22px;
+  max-width: 560px;
+}
+.empty-source {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 12px 5px 10px;
+  border: var(--hairline);
+  border-radius: var(--radius-pill);
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+/* Suggested questions: a bordered grid, not pills, so this reads as a real surface rather
+   than a sparse row of chips. */
+.empty-examples {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(240px, 1fr));
+  gap: 0;
+  margin-top: 32px;
+  max-width: 680px;
+  width: 100%;
+  border-top: var(--hairline);
+  border-left: var(--hairline);
+}
+@media (max-width: 640px) {
+  .empty-examples {
+    grid-template-columns: 1fr;
+  }
+}
+.empty-example {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 18px;
+  border-right: var(--hairline);
+  border-bottom: var(--hairline);
+  text-align: left;
+  font-size: 14px;
+  transition: background-color var(--t-fast) var(--ease);
+}
+.empty-example:hover {
+  background: var(--gray-1);
+}
+.empty-example-arrow {
+  flex: none;
+  color: var(--muted);
+  opacity: 0;
+  transform: translateX(-4px);
+  transition:
+    opacity var(--t-fast) var(--ease),
+    transform var(--t-fast) var(--ease);
+}
+.empty-example:hover .empty-example-arrow {
+  opacity: 1;
+  transform: translateX(0);
+}
+
+.empty-cta {
   margin-top: 28px;
-  max-width: 620px;
 }

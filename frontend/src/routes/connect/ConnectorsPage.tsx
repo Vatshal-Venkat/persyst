@@ -3,7 +3,7 @@ import { Link, useNavigate } from "react-router";
 
 import { Hairline } from "../../components/Hairline";
 import { SOURCE_STATUS_LABEL, StatusOrb, sourceOrbState } from "../../components/StatusOrb";
-import { Button, Empty, ErrorNote, Loading, Segmented, Tag, TextInput } from "../../components/ui/ui";
+import { Button, Chip, Empty, ErrorNote, Loading, Segmented, Tag, TextInput } from "../../components/ui/ui";
 import { catalog as catalogApi, requests as requestsApi, sources as sourcesApi } from "../../lib/api/endpoints";
 import type { CatalogEntry } from "../../lib/api/types";
 import { useResource } from "../../lib/useResource";
@@ -11,11 +11,31 @@ import { RequestModal } from "./RequestModal";
 
 // ---------------------------------------------------------------- list
 
+// A few common presets offered as one-click shortcuts when there's nothing connected yet,
+// instead of sending every new tenant through the full catalog for their first source.
+const QUICK_START_IDS = ["postgres", "mysql", "jira", "github"];
+
 export function ConnectorsPage() {
   const navigate = useNavigate();
   const list = useResource(() => sourcesApi.list(), []);
   const cat = useResource(() => catalogApi.get(), []);
   const presetName = (id: string) => cat.data?.entries.find((e) => e.id === id)?.name ?? id;
+
+  const counts = useMemo(() => {
+    const data = list.data ?? [];
+    return {
+      connected: data.filter((s) => s.status === "connected").length,
+      attention: data.filter((s) => s.status === "error" || s.status === "draft").length,
+      total: data.length,
+    };
+  }, [list.data]);
+
+  const quickStart = useMemo(() => {
+    const entries = cat.data?.entries ?? [];
+    return QUICK_START_IDS.map((id) => entries.find((e) => e.id === id)).filter(
+      (e): e is CatalogEntry => !!e && e.status === "available",
+    );
+  }, [cat.data]);
 
   return (
     <>
@@ -28,22 +48,59 @@ export function ConnectorsPage() {
           Add connector
         </Button>
       </div>
+
+      {counts.total > 0 && (
+        <div className="connectors-stats" aria-label="Connector status">
+          <span className="connectors-stat">
+            <StatusOrb state="up" />
+            <b className="tabular">{counts.connected}</b> connected
+          </span>
+          {counts.attention > 0 && (
+            <span className="connectors-stat">
+              <StatusOrb state="error" />
+              <b className="tabular">{counts.attention}</b> need{counts.attention === 1 ? "s" : ""} attention
+            </span>
+          )}
+          <span className="connectors-stat muted">{counts.total} total</span>
+        </div>
+      )}
+
       {list.loading && !list.data && <Loading />}
       <ErrorNote error={list.error} />
       {list.data?.length === 0 && (
-        <Empty title="No connectors yet">
-          Connect a database, a tool like Jira or GitHub, an API or a spreadsheet to start asking questions. <Link to="/connect/new">Browse the catalog</Link>
-        </Empty>
+        <div className="connectors-empty">
+          <Empty title="No connectors yet">
+            Connect a database, a tool like Jira or GitHub, an API or a spreadsheet to start asking questions.
+          </Empty>
+          {quickStart.length > 0 && (
+            <div className="connectors-quickstart">
+              <span className="section-title">Quick start</span>
+              <div className="row-wrap">
+                {quickStart.map((e) => (
+                  <Chip key={e.id} onClick={() => navigate(`/connect/new/${e.id}`)}>
+                    {e.name}
+                  </Chip>
+                ))}
+                <Link to="/connect/new" className="link-btn">
+                  Browse the full catalog
+                </Link>
+              </div>
+            </div>
+          )}
+        </div>
       )}
       {list.data?.map((s) => (
         <Link key={s.id} to={`/connect/sources/${s.id}`} className="list-row">
           <StatusOrb state={sourceOrbState(s.status)} label={SOURCE_STATUS_LABEL[s.status]} />
-          <span>{s.name}</span>
+          <span className="list-row-name">
+            <span className="catalog-mark catalog-mark-sm" aria-hidden="true">
+              {initials(presetName(s.preset_id))}
+            </span>
+            {s.name}
+          </span>
           <span className="muted hide-sm">{presetName(s.preset_id)}</span>
           <span className="muted hide-sm">{s.description ?? ""}</span>
-          <span className="micro" style={{ color: s.status === "connected" ? "var(--ok)" : s.status === "error" ? "var(--err)" : undefined }}>
-            {SOURCE_STATUS_LABEL[s.status] ?? s.status}
-          </span>
+          <span className={`micro status-word status-word-${s.status}`}>{SOURCE_STATUS_LABEL[s.status] ?? s.status}</span>
         </Link>
       ))}
     </>

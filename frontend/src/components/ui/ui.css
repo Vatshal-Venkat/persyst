@@ -111,6 +111,13 @@
   color: var(--paper);
   border-color: var(--ink);
 }
+.chip:disabled {
+  cursor: default;
+  pointer-events: none;
+}
+.chip:disabled:not(.chip-active) {
+  opacity: 0.4;
+}
 
 .tag {
   display: inline-flex;
@@ -186,6 +193,53 @@
 .field-error .input {
   border-style: dashed;
   border-color: var(--ink);
+}
+/* Green is the one monochrome-rule exception (connection status); reused here for "this
+   matches" confirmation, e.g. the confirm-password field. */
+.field-success .input {
+  border-color: var(--ok);
+}
+.field-msg-success {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--ok);
+}
+.field-msg-success svg {
+  width: 11px;
+  height: 11px;
+  flex: none;
+  stroke-width: 2;
+}
+.password-field {
+  position: relative;
+}
+.password-field .input {
+  padding-right: 40px;
+}
+.password-field-success .input {
+  border-color: var(--ok);
+  transition:
+    border-color var(--t) var(--ease),
+    box-shadow var(--t) var(--ease);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 14%, transparent);
+}
+.password-toggle {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius);
+  color: var(--muted);
+  transition: color var(--t-fast) var(--ease);
+}
+.password-toggle:hover {
+  color: var(--ink);
 }
 .input {
   width: 100%;

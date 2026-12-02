@@ -103,3 +103,16 @@ export const IconStop = (p: P) => (
     <rect x="4.5" y="4.5" width="7" height="7" rx="1" fill="currentColor" />
   </svg>
 );
+export const IconEye = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8Z" />
+    <circle cx="8" cy="8" r="2" />
+  </svg>
+);
+export const IconEyeOff = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M2 2l12 12" />
+    <path d="M6.6 4.1A7.9 7.9 0 0 1 8 3.5c4 0 6.5 4.5 6.5 4.5a11 11 0 0 1-2.6 3.1M4.3 5.4C2.2 6.9 1.5 8 1.5 8S4 12.5 8 12.5a6.8 6.8 0 0 0 2-.3" />
+    <path d="M9.4 9.4a2 2 0 0 1-2.8-2.8" />
+  </svg>
+);

@@ -91,6 +91,29 @@ describe("<AnswerCard>", () => {
     expect(onOption).toHaveBeenCalledWith("Net");
   });
 
+  it("disables every clarify option once one is picked, keeping the picked one visibly chosen", async () => {
+    const onOption = vi.fn();
+    render(
+      <AnswerCard
+        answer={answer({ status: "clarify", text: "Which revenue?", clarify: { question: "Which revenue?", options: ["Gross", "Net", "Both"] } })}
+        onOption={onOption}
+      />,
+    );
+    const net = screen.getByRole("button", { name: "Net" });
+    await userEvent.click(net);
+
+    expect(onOption).toHaveBeenCalledTimes(1);
+    expect(net).toBeDisabled();
+    expect(net).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Gross" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Both" })).toBeDisabled();
+
+    // A second click on the already-picked option (or any other) doesn't resend it.
+    await userEvent.click(net);
+    await userEvent.click(screen.getByRole("button", { name: "Gross" }));
+    expect(onOption).toHaveBeenCalledTimes(1);
+  });
+
   it("shows the thinking orbs with a caption while waiting", () => {
     render(<AnswerCard answer={{ ...newAnswer(), caption: "Querying Sales DB", mood: "query" }} />);
     expect(screen.getByRole("status")).toHaveTextContent("Querying Sales DB");

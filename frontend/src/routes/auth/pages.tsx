@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 
 import { ThinkingOrbs } from "../../components/orbs/ThinkingOrbs";
-import { Button, Checkbox, CopyPill, ErrorNote, Field, Notice, TextInput } from "../../components/ui/ui";
+import { Button, Checkbox, CopyPill, ErrorNote, Field, Notice, PasswordInput, TextInput } from "../../components/ui/ui";
 import { ApiError } from "../../lib/api/client";
 import { auth } from "../../lib/api/endpoints";
 import type { InvitePreview, Session } from "../../lib/api/types";
@@ -80,7 +80,7 @@ export function LoginPage() {
           <TextInput id="username" autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} required autoFocus={!!tenantId} />
         </Field>
         <Field label="Password" htmlFor="password">
-          <TextInput id="password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+          <PasswordInput id="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
         </Field>
         <Checkbox checked={remember} onChange={setRemember} label="Remember Tenant ID on this device" />
         <Button type="submit" variant="primary" busy={login.pending} disabled={!tenantId || !username || !password}>
@@ -102,6 +102,7 @@ export function RegisterPage() {
   const register = useAction(auth.register);
   const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }));
   const mismatch = confirm.length > 0 && confirm !== form.password;
+  const match = confirm.length > 0 && !mismatch && form.password.length > 0;
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -175,10 +176,22 @@ export function RegisterPage() {
           <TextInput id="uname" autoComplete="username" value={form.username} onChange={set("username")} required />
         </Field>
         <Field label="Password" htmlFor="pw" hint="At least 12 characters" error={fieldErr(err, "password") ?? (err?.code === "weak_password" ? err.message : undefined)}>
-          <TextInput id="pw" type="password" autoComplete="new-password" value={form.password} onChange={set("password")} required />
+          <PasswordInput id="pw" autoComplete="new-password" value={form.password} onChange={set("password")} required />
         </Field>
-        <Field label="Confirm password" htmlFor="pw2" error={mismatch ? "Passwords don't match." : undefined}>
-          <TextInput id="pw2" type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} required />
+        <Field
+          label="Confirm password"
+          htmlFor="pw2"
+          error={mismatch ? "Passwords don't match." : undefined}
+          success={match ? "Passwords match." : undefined}
+        >
+          <PasswordInput
+            id="pw2"
+            autoComplete="new-password"
+            value={confirm}
+            onChange={(e) => setConfirm(e.target.value)}
+            success={match}
+            required
+          />
         </Field>
         <Button type="submit" variant="primary" busy={register.pending} disabled={mismatch || Object.values(form).some((v) => !v)}>
           Create company
@@ -280,7 +293,7 @@ export function ResetPasswordPage() {
         >
           <ErrorNote error={action.error} />
           <Field label="New password" htmlFor="pw" hint="At least 12 characters">
-            <TextInput id="pw" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} autoFocus />
+            <PasswordInput id="pw" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} autoFocus />
           </Field>
           <Button type="submit" variant="primary" busy={action.pending} disabled={!token || password.length < 12}>
             Set password
@@ -318,10 +331,10 @@ export function ChangePasswordPage() {
       >
         <ErrorNote error={action.error} />
         <Field label={forced ? "Temporary password" : "Current password"} htmlFor="cur">
-          <TextInput id="cur" type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} autoFocus />
+          <PasswordInput id="cur" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} autoFocus />
         </Field>
         <Field label="New password" htmlFor="new" hint="At least 12 characters, not containing your username">
-          <TextInput id="new" type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} />
+          <PasswordInput id="new" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} />
         </Field>
         <Button type="submit" variant="primary" busy={action.pending} disabled={!current || next.length < 12}>
           Save password
@@ -396,7 +409,7 @@ export function AcceptInvitePage() {
           <TextInput id="uname" autoComplete="username" value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} />
         </Field>
         <Field label="Choose a password" htmlFor="pw" hint="At least 12 characters" error={err?.code === "weak_password" ? err.message : undefined}>
-          <TextInput id="pw" type="password" autoComplete="new-password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
+          <PasswordInput id="pw" autoComplete="new-password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
         </Field>
         <Button type="submit" variant="primary" busy={accept.pending} disabled={!form.full_name || !form.username || form.password.length < 12}>
           Join

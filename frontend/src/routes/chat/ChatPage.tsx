@@ -52,6 +52,7 @@ export function ChatPage() {
                 name={firstName}
                 examples={EXAMPLES}
                 hasSources={sources.loading || available.length > 0}
+                sources={available.map((s) => ({ id: s.id, name: s.name }))}
                 onExample={ask}
               />
             )}

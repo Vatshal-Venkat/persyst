@@ -1,4 +1,5 @@
 import { motion } from "motion/react";
+import { useState } from "react";
 
 import { queryLabel } from "../lib/engines";
 import { plural, seconds } from "../lib/format";
@@ -8,7 +9,7 @@ import type { AnswerView } from "../routes/chat/state";
 import "./AnswerCard.css";
 import { CodePanel, TablePanel, TimelinePanel } from "./details/details";
 import { Disclosure, type DisclosureItem } from "./Disclosure";
-import { ThinkingOrbs } from "./orbs/ThinkingOrbs";
+import { AgentOrb } from "./orbs/AgentOrb";
 import { Chip } from "./ui/ui";
 
 const RISE = {
@@ -25,6 +26,9 @@ function orbKind(a: AnswerView): string {
 export function AnswerCard({ answer, onOption }: { answer: AnswerView; onOption?: (text: string) => void }) {
   const streaming = answer.status === "streaming";
   const waiting = streaming && !answer.text;
+  // Once the user picks a clarifying option, every option (including the one picked) locks:
+  // the question has moved on, so re-clicking shouldn't resend it.
+  const [pickedOption, setPickedOption] = useState<string | null>(null);
   const reduced = prefersReducedMotion();
   const ok = answer.executions.filter((e) => e.status === "ok");
   const rowTotal = ok.reduce((n, e) => n + e.rowCount, 0);
@@ -61,7 +65,7 @@ export function AnswerCard({ answer, onOption }: { answer: AnswerView; onOption?
       >
         {waiting && (
           <div className="answer-thinking">
-            <ThinkingOrbs size="medium" mood={answer.mood} caption={answer.caption} active />
+            <AgentOrb mood={answer.mood} caption={answer.caption} />
           </div>
         )}
 
@@ -110,7 +114,15 @@ export function AnswerCard({ answer, onOption }: { answer: AnswerView; onOption?
         {answer.clarify && (
           <motion.div variants={RISE} className="answer-clarify">
             {answer.clarify.options.map((o) => (
-              <Chip key={o} onClick={() => onOption?.(o)} disabled={!onOption}>
+              <Chip
+                key={o}
+                active={pickedOption === o}
+                disabled={!onOption || pickedOption !== null}
+                onClick={() => {
+                  setPickedOption(o);
+                  onOption?.(o);
+                }}
+              >
                 {o}
               </Chip>
             ))}
