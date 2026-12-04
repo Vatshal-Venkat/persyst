@@ -28,8 +28,9 @@ describe("parseMarkdown", () => {
     expect(blocks[3]).toEqual({ type: "table", head: ["Region", "Orders"], rows: [["EU", "20"], ["NA", "22"]] });
   });
 
-  it("treats headings as bold paragraphs", () => {
-    expect(parseMarkdown("## Summary")).toEqual([{ type: "p", text: "**Summary**" }]);
+  it("parses headings", () => {
+    expect(parseMarkdown("## Summary")).toEqual([{ type: "h", text: "Summary" }]);
+    expect(parseMarkdown("### **Bold title**")).toEqual([{ type: "h", text: "Bold title" }]);
   });
 });
 
@@ -63,5 +64,31 @@ describe("<Markdown>", () => {
     expect(links).toHaveLength(1);
     expect(links[0]).toHaveAttribute("href", "https://jira.example.com/browse/APP-12");
     expect(links[0]).toHaveTextContent("APP-12 ↗");
+  });
+
+  it("renders markdown links and bare URLs as safe new-tab anchors", () => {
+    render(
+      <Markdown
+        text={'See the [“chat” commit](https://github.com/o/r/commit/abc) and https://example.com/docs.'}
+      />,
+    );
+    const links = screen.getAllByRole("link");
+    expect(links).toHaveLength(2);
+    expect(links[0]).toHaveAttribute("href", "https://github.com/o/r/commit/abc");
+    expect(links[0]).toHaveTextContent("“chat” commit");
+    expect(links[0]).toHaveAttribute("target", "_blank");
+    expect(links[0]).toHaveAttribute("rel", "noreferrer noopener");
+    // Trailing full stop stays outside the bare link.
+    expect(links[1]).toHaveAttribute("href", "https://example.com/docs");
+  });
+
+  it("links inside bold still work", () => {
+    render(<Markdown text="**[report](https://example.com/r)**" />);
+    expect(screen.getByRole("link")).toHaveAttribute("href", "https://example.com/r");
+  });
+
+  it("never links non-http schemes", () => {
+    const { container } = render(<Markdown text="[click](javascript:alert(1)) [x](data:text/html,hi)" />);
+    expect(container.querySelector("a")).toBeNull();
   });
 });
