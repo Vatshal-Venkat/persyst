@@ -60,6 +60,8 @@
 .answer-text {
   font-size: 15.5px;
   line-height: 1.7;
+  max-width: 68ch;
+  overflow-wrap: anywhere;
 }
 .answer-text > * + * {
   margin-top: 0.75em;
@@ -74,6 +76,70 @@
 }
 .answer-text strong {
   font-weight: 600;
+}
+.answer-text li::marker {
+  color: var(--muted);
+}
+.answer-text .md-h {
+  margin: 1.4em 0 0;
+  font-size: 11px;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  color: var(--muted);
+}
+.answer-text .md-h:first-child {
+  margin-top: 0;
+}
+.answer-text .md-h + * {
+  margin-top: 0.4em;
+}
+.md-link {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  transition: text-decoration-color var(--t) var(--ease);
+}
+.md-link:hover {
+  text-decoration-color: currentColor;
+}
+.md-link:focus-visible {
+  outline: 1px solid var(--ink);
+  outline-offset: 2px;
+}
+.md-link-arrow {
+  display: inline-block;
+  margin-left: 2px;
+  font-size: 0.8em;
+  color: var(--muted);
+  text-decoration: none;
+  transition: transform var(--t) var(--ease);
+}
+.md-link:hover .md-link-arrow {
+  transform: translate(1px, -1px);
+}
+/* Streaming caret on the block being written. */
+.answer-text.live > :last-child::after {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 1em;
+  margin-left: 3px;
+  vertical-align: -0.15em;
+  background: var(--ink);
+  animation: caret-blink 1s steps(1) infinite;
+}
+@keyframes caret-blink {
+  50% {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .answer-text.live > :last-child::after {
+    animation: none;
+  }
 }
 .answer-text code {
   font-size: 0.86em;

@@ -1,6 +1,7 @@
 /**
  * A tiny Markdown subset rendered as React elements — never raw HTML.
- * Supports: paragraphs, bullet lists, numbered lists, pipe tables, **bold**, `code`.
+ * Supports: headings, paragraphs, bullet lists, numbered lists, pipe tables, **bold**, `code`,
+ * [links](https://...) and bare https URLs (http/https only; anything else stays plain text).
  * Optionally wraps every word in a span (with a --i index) for the word-by-word reveal,
  * and turns the first mention of known items into small pill links.
  */
@@ -8,6 +9,7 @@ import type { CSSProperties, ReactNode } from "react";
 
 export type Block =
   | { type: "p"; text: string }
+  | { type: "h"; text: string }
   | { type: "ul"; items: string[] }
   | { type: "ol"; items: string[] }
   | { type: "table"; head: string[]; rows: string[][] };
@@ -72,11 +74,10 @@ export function parseMarkdown(src: string): Block[] {
       blocks.push({ type, items });
       continue;
     }
-    // Headings aren't in the subset: render their text as a bold paragraph.
     const heading = /^#{1,6}\s+(.*)$/.exec(line);
     if (heading) {
       flush();
-      blocks.push({ type: "p", text: `**${heading[1]}**` });
+      blocks.push({ type: "h", text: (heading[1] ?? "").replace(/^\*\*(.*)\*\*$/, "$1") });
       continue;
     }
     para.push(line.trim());
@@ -132,17 +133,60 @@ function renderMentions(text: string, state: RenderState, keyBase: string): Reac
   return renderWords(text, state, keyBase);
 }
 
-const INLINE = /(\*\*[^*]+\*\*|`[^`]+`)/g;
+const LINK = /^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/;
+const URL_RE = /^https?:\/\/[^\s<>()]+$/;
+const INLINE = /(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\(https?:\/\/[^\s)]+\)|https?:\/\/[^\s<>()]+)/g;
+
+/** Only http(s) links ever become anchors; the URL is re-checked by the browser parser. */
+function safeHref(raw: string): string | null {
+  try {
+    const u = new URL(raw);
+    return u.protocol === "https:" || u.protocol === "http:" ? u.href : null;
+  } catch {
+    return null;
+  }
+}
+
+function shortUrl(href: string): string {
+  const u = new URL(href);
+  const path = u.pathname.replace(/\/$/, "");
+  const shown = u.host.replace(/^www\./, "") + (path.length > 32 ? path.slice(0, 30) + "…" : path);
+  return shown;
+}
+
+function renderLink(label: ReactNode[], href: string, key: string): ReactNode {
+  return (
+    <a key={key} className="md-link" href={href} target="_blank" rel="noreferrer noopener">
+      {label}
+      <span className="md-link-arrow" aria-hidden="true">↗</span>
+    </a>
+  );
+}
 
 function renderInline(text: string, state: RenderState, keyBase: string): ReactNode[] {
   return text.split(INLINE).flatMap((part, i): ReactNode[] => {
     if (!part) return [];
     const key = `${keyBase}-${i}`;
     if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
-      return [<strong key={key}>{renderMentions(part.slice(2, -2), state, key)}</strong>];
+      return [<strong key={key}>{renderInline(part.slice(2, -2), state, key)}</strong>];
     }
     if (part.startsWith("`") && part.endsWith("`") && part.length > 2) {
       return [<code key={key}>{renderWords(part.slice(1, -1), state, key)}</code>];
+    }
+    const link = LINK.exec(part);
+    if (link) {
+      const href = safeHref(link[2] ?? "");
+      const label = link[1] ?? "";
+      if (href) return [renderLink(renderWords(label, state, key), href, key)];
+      return renderWords(link[1] ?? "", state, key);
+    }
+    if (URL_RE.test(part)) {
+      // Keep trailing sentence punctuation outside the link.
+      const m = /^(.*?)([.,;:!?'"”]*)$/.exec(part);
+      const href = safeHref(m?.[1] ?? part);
+      if (href) {
+        return [renderLink(renderWords(shortUrl(href), state, key), href, key), ...(m?.[2] ? [m[2]] : [])];
+      }
     }
     return renderMentions(part, state, key);
   });
@@ -169,6 +213,12 @@ export function Markdown({
         switch (block.type) {
           case "p":
             return <p key={k}>{renderInline(block.text, state, k)}</p>;
+          case "h":
+            return (
+              <h4 key={k} className="md-h">
+                {renderInline(block.text, state, k)}
+              </h4>
+            );
           case "ul":
             return (
               <ul key={k}>

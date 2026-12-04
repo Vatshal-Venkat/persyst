@@ -86,7 +86,7 @@ export function AnswerCard({ answer, onOption }: { answer: AnswerView; onOption?
             <Markdown
               text={answer.text}
               words={!answer.fromHistory && !reduced}
-              className={`answer-text${answer.fromHistory ? "" : " reveal"}`}
+              className={`answer-text${answer.fromHistory ? "" : " reveal"}${streaming ? " live" : ""}`}
             />
           </motion.div>
         )}

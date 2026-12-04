@@ -39,6 +39,7 @@
   font-size: 12px;
   text-transform: uppercase;
   letter-spacing: 0.14em;
+  white-space: nowrap;
   color: var(--muted);
   animation: agent-orb-caption-in var(--t) var(--ease) both;
 }
