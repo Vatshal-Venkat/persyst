@@ -1,8 +1,11 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
+import { clearActiveConversation } from "./activeConversation";
 import { ApiError, readCookie } from "./api/client";
 import { auth } from "./api/endpoints";
 import type { Me, Session } from "./api/types";
+
+const RETRY_MS = 3000;
 
 interface AuthState {
   me: Me | null;
@@ -19,8 +22,10 @@ const AuthContext = createContext<AuthState | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<Me | null>(null);
   const [loading, setLoading] = useState(true);
+  const retryTimer = useRef<number | undefined>(undefined);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (): Promise<Me | null> => {
+    window.clearTimeout(retryTimer.current);
     // No CSRF cookie means no session was ever issued here: skip the guaranteed 401.
     if (!readCookie("persyst_csrf")) {
       setMe(null);
@@ -30,17 +35,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       const value = await auth.me();
       setMe(value);
+      setLoading(false);
       return value;
     } catch (e) {
-      if (!(e instanceof ApiError) || e.status === 401 || e.status === 403) setMe(null);
+      // Only the server saying the session is invalid signs the user out. An outage (API or
+      // database down, network blip) keeps the session and retries instead of showing login.
+      if (e instanceof ApiError && (e.status === 401 || e.status === 403)) {
+        setMe(null);
+        setLoading(false);
+      } else {
+        retryTimer.current = window.setTimeout(() => void refresh(), RETRY_MS);
+      }
       return null;
-    } finally {
-      setLoading(false);
     }
   }, []);
 
   useEffect(() => {
     void refresh();
+    return () => window.clearTimeout(retryTimer.current);
   }, [refresh]);
 
   const adopt = useCallback((session: Session) => {
@@ -52,6 +64,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       await auth.logout();
     } finally {
+      clearActiveConversation();
       setMe(null);
     }
   }, []);

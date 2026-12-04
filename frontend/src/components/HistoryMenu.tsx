@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useNavigate } from "react-router";
 
+import { clearActiveConversation } from "../lib/activeConversation";
 import { chat } from "../lib/api/endpoints";
 import type { Conversation } from "../lib/api/types";
 import { relativeTime } from "../lib/format";
@@ -38,6 +39,7 @@ export function HistoryMenu({ currentId }: { currentId?: string }) {
               className="text-btn"
               onClick={() => {
                 close();
+                clearActiveConversation();
                 navigate("/");
               }}
             >
@@ -66,7 +68,10 @@ export function HistoryMenu({ currentId }: { currentId?: string }) {
                 onClick={() => {
                   void chat.remove(c.id).then(() => {
                     void load();
-                    if (c.id === currentId) navigate("/");
+                    if (c.id === currentId) {
+                      clearActiveConversation();
+                      navigate("/");
+                    }
                   });
                 }}
               >

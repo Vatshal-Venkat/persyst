@@ -128,8 +128,14 @@ async def delete_conversation(
 
 @router.get("/conversations/{conversation_id}/messages")
 async def list_messages(
-    conversation_id: uuid.UUID, principal: CurrentPrincipal, db: DB, svc: Svc
+    conversation_id: uuid.UUID,
+    principal: CurrentPrincipal,
+    db: DB,
+    svc: Svc,
+    rows: Annotated[bool, Query(description="Include result preview rows.")] = True,
 ) -> list[MessageOut]:
+    """With rows=false this is a light overview: no results are decrypted; tables load on
+    demand from /tool-executions/{id}/rows."""
     conv = await service.get_conversation(db, principal, conversation_id)
     messages = list(
         await db.scalars(
@@ -149,8 +155,8 @@ async def list_messages(
     for m in messages:
         exs = []
         for ex in executions.get(m.id, []):
-            rows = (await service.execution_rows(db, ex, svc.box))[:PREVIEW_ROWS]
-            exs.append(_execution_out(ex, rows))
+            preview = (await service.execution_rows(db, ex, svc.box))[:PREVIEW_ROWS] if rows else []
+            exs.append(_execution_out(ex, preview))
         out.append(
             MessageOut(
                 id=m.id,

@@ -43,18 +43,28 @@ export function CodePanel({ executions }: { executions: ExecutionView[] }) {
 function ResultTable({ execution }: { execution: ExecutionView }) {
   const [rows, setRows] = useState<unknown[][]>(execution.rows);
   const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
   useEffect(() => setRows(execution.rows), [execution.rows]);
   const more = rows.length < execution.rowCount;
 
-  const loadMore = async () => {
+  const loadMore = async (offset: number) => {
     setLoading(true);
+    setFailed(false);
     try {
-      const page = await chat.rows(execution.id, rows.length, 200);
-      setRows((r) => [...r, ...page.rows]);
+      const page = await chat.rows(execution.id, offset, 200);
+      setRows((r) => [...r.slice(0, offset), ...page.rows]);
+    } catch {
+      setFailed(true);
     } finally {
       setLoading(false);
     }
   };
+
+  // Conversations reopened from history come without rows: fetch the first page on open.
+  const needsFirstPage = execution.rows.length === 0 && execution.rowCount > 0;
+  useEffect(() => {
+    if (needsFirstPage) void loadMore(0);
+  }, [execution.id, needsFirstPage]);
 
   return (
     <div>
@@ -93,16 +103,16 @@ function ResultTable({ execution }: { execution: ExecutionView }) {
             {!rows.length && (
               <tr>
                 <td colSpan={Math.max(1, execution.columns.length)} className="muted">
-                  No rows.
+                  {loading ? "Loading…" : failed ? "Couldn't load the result." : "No rows."}
                 </td>
               </tr>
             )}
           </tbody>
         </table>
       </div>
-      {more && (
+      {more && !(loading && !rows.length) && (
         <div style={{ marginTop: 10 }}>
-          <Chip onClick={() => void loadMore()} disabled={loading}>
+          <Chip onClick={() => void loadMore(rows.length)} disabled={loading}>
             {loading ? "Loading…" : `Load more (${integer(execution.rowCount - rows.length)} left)`}
           </Chip>
         </div>

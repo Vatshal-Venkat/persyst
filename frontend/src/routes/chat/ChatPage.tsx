@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { useParams } from "react-router";
+import { useNavigate, useParams } from "react-router";
 
 import { Composer } from "../../components/Composer";
 import { Conversation } from "../../components/Conversation";
@@ -7,7 +7,8 @@ import { EmptyState } from "../../components/EmptyState";
 import { HistoryMenu } from "../../components/HistoryMenu";
 import { SourcePicker } from "../../components/SourcePicker";
 import { TopBar } from "../../components/TopBar";
-import { Loading } from "../../components/ui/ui";
+import { Button, Loading, Notice } from "../../components/ui/ui";
+import { clearActiveConversation } from "../../lib/activeConversation";
 import { sources as sourcesApi } from "../../lib/api/endpoints";
 import { useAuth } from "../../lib/auth";
 import { SmoothScroll } from "../../lib/smoothScroll";
@@ -26,8 +27,13 @@ export function ChatPage() {
   const { me } = useAuth();
   const sources = useResource(() => sourcesApi.list(), []);
   const [selected, setSelected] = useState<string[]>([]);
-  const { exchanges, send, stop, busy, loadingHistory } = useChat(conversationId);
+  const { exchanges, send, stop, busy, loadingHistory, loadError, retryLoad } = useChat(conversationId);
   const mainRef = useRef<HTMLElement>(null);
+  const navigate = useNavigate();
+  const startNew = () => {
+    clearActiveConversation();
+    navigate("/");
+  };
 
   const ask = (text: string) => void send(text, selected);
   const available = (sources.data ?? []).filter((s) => s.status === "connected");
@@ -45,6 +51,14 @@ export function ChatPage() {
           <div className="column" style={{ minHeight: "100%" }}>
             {loadingHistory ? (
               <Loading label="Loading conversation" />
+            ) : loadError ? (
+              <div className="stack" style={{ paddingTop: 48, gap: 12, alignItems: "flex-start" }}>
+                <Notice tone="warning">Couldn't open this conversation. {loadError}</Notice>
+                <div className="row" style={{ gap: 8 }}>
+                  <Button onClick={retryLoad}>Retry</Button>
+                  <Button onClick={startNew}>New conversation</Button>
+                </div>
+              </div>
             ) : exchanges.length ? (
               <Conversation exchanges={exchanges} onOption={ask} />
             ) : (

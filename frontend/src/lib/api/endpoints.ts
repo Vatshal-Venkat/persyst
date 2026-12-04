@@ -102,7 +102,8 @@ export const chat = {
   create: () => http.post<T.Conversation>("/conversations", {}),
   update: (id: string, body: { title?: string; archived?: boolean }) => http.patch<T.Conversation>(`/conversations/${id}`, body),
   remove: (id: string) => http.del(`/conversations/${id}`),
-  messages: (id: string) => http.get<T.ChatMessageOut[]>(`/conversations/${id}/messages`),
+  /** Light overview: answers and queries, no result rows (tables load on demand). */
+  messages: (id: string) => http.get<T.ChatMessageOut[]>(`/conversations/${id}/messages?rows=false`),
   rows: (executionId: string, offset: number, limit = 100) =>
     http.get<T.Rows>(`/tool-executions/${executionId}/rows?offset=${offset}&limit=${limit}`),
   csvUrl: (executionId: string) => `/api/v1/tool-executions/${executionId}/export.csv`,

@@ -137,6 +137,14 @@ async def test_question_to_answer(app: Any, client: AsyncClient, customer_db: Cu
     assert assistant["meta"]["interpreted_question"] == "Total number of orders, all time"
     assert assistant["executions"][0]["preview_rows"] == [[2, "200.50"]]
 
+    # Overview mode: same conversation, no result rows; they load on demand.
+    light = (await client.get(f"{API}/conversations/{conv}/messages?rows=false")).json()
+    ex = light[1]["executions"][0]
+    assert ex["preview_rows"] == [] and ex["row_count"] == 1 and ex["query"]
+    assert light[1]["content"] == assistant["content"]
+    page = (await client.get(f"{API}/tool-executions/{ex['id']}/rows")).json()
+    assert page["rows"] == [[2, "200.50"]]
+
 
 async def test_results_are_encrypted_at_rest(
     app: Any, client: AsyncClient, customer_db: CustomerDb, owner_engine: AsyncEngine
