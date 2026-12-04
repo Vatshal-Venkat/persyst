@@ -58,6 +58,8 @@ If Part A and Part B ever disagree on **visual** rules, Part B wins. Part A only
 
 The same rules apply everywhere: monochrome tokens only, 1px hairlines, 2px corners, no fills or shadows, uppercase micro-labels, lots of air, `--column` 760px for reading screens. Management screens may widen to **1040px**.
 
+**Layout system (owner request, 2026-12-02):** layout tokens in `tokens.css` (`--wide` 1180px workspace, fluid `--gutter`, 8px spacing scale `--s1…--s9`, `--fs-display`/`--fs-title`). Connect screens use a sticky left sidebar (hairline rail, ink tick on the active section) beside the page, collapsing to a tab row under 960px. Page heads: micro eyebrow ("Workspace · Sources") above a large light title. Stats are a three-cell hairline grid with 40px light numbers. Lists get a column-label row. Sign-in/registration are split-screen on wide screens (brand panel with the idle orb, numbered value points | form). The orbs themselves are unchanged.
+
 | Screen | Treatment |
 |---|---|
 | **Login** | Centred column (max 380px). Wordmark on top. Uppercase micro-labels `TENANT ID` / `USERNAME` / `PASSWORD`. Inputs are hairline-strong boxes, 2px radius, ink border on focus; the Tenant ID input is set in **mono**, auto-formats `XXXX-XXXX`. Primary button = ink fill, paper text, square. "Remember Tenant ID" checkbox (hairline square, ink when checked). Links "Forgot password" · "Forgot Tenant ID" · "Register your company". Small idle orb cluster above the form (medium size). Error = role="status" line in the dashed warning box, generic copy. |
