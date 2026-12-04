@@ -50,9 +50,9 @@
     opacity: 0;
   }
 }
-.status-word-connected {
+.status-word.status-word-connected {
   color: var(--ok);
 }
-.status-word-error {
+.status-word.status-word-error {
   color: var(--err);
 }

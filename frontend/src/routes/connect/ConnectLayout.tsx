@@ -13,32 +13,34 @@ const NAV = [
   { to: "/connect/audit", label: "Audit log" },
 ];
 
+/** Workspace shell: a sticky sidebar of sections beside the page, on one wide grid. */
 export function ConnectLayout() {
   const mainRef = useRef<HTMLElement>(null);
   const { pathname } = useLocation();
   // Catalog, wizard and source pages all live under "Connectors".
   const inConnectors = pathname === "/connect" || /^\/connect\/(new|sources|welcome)/.test(pathname);
   return (
-    <div className="shell" style={{ gridTemplateRows: "auto auto 1fr" }}>
+    <div className="shell">
       <TopBar mode="connect" />
-      <nav className="connect-nav" aria-label="Connect">
-        <div className="column-wide connect-nav-inner">
-          {NAV.map((n) => (
-            <NavLink
-              key={n.to}
-              to={n.to}
-              end={n.end}
-              className={({ isActive }) => `connect-nav-link${(n.end ? inConnectors : isActive) ? " is-active" : ""}`}
-            >
-              {n.label}
-            </NavLink>
-          ))}
-        </div>
-      </nav>
       <main className="shell-main" ref={mainRef}>
         <SmoothScroll wrapper={mainRef}>
-          <div className="column-wide connect-page">
-            <Outlet />
+          <div className="column-wide connect-frame">
+            <nav className="connect-side" aria-label="Connect">
+              <span className="micro connect-side-label">Workspace</span>
+              {NAV.map((n) => (
+                <NavLink
+                  key={n.to}
+                  to={n.to}
+                  end={n.end}
+                  className={({ isActive }) => `connect-side-link${(n.end ? inConnectors : isActive) ? " is-active" : ""}`}
+                >
+                  {n.label}
+                </NavLink>
+              ))}
+            </nav>
+            <div className="connect-page">
+              <Outlet />
+            </div>
           </div>
         </SmoothScroll>
       </main>

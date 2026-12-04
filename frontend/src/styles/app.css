@@ -9,23 +9,23 @@
 .shell-main {
   overflow-y: auto;
   overflow-x: hidden;
+  /* Reserve the scrollbar's space so layouts don't shift sideways between pages. */
+  scrollbar-gutter: stable both-edges;
+}
+/* Lazy-loaded page placeholder: sits where the page title will appear. */
+.lazy-loading {
+  padding-top: var(--s8);
 }
 
 .column {
-  max-width: var(--column);
+  max-width: calc(var(--column) + 2 * var(--gutter));
   margin: 0 auto;
-  padding: 0 24px;
+  padding: 0 var(--gutter);
 }
 .column-wide {
-  max-width: 1040px;
+  max-width: calc(var(--wide) + 2 * var(--gutter));
   margin: 0 auto;
-  padding: 0 24px;
-}
-@media (max-width: 640px) {
-  .column,
-  .column-wide {
-    padding: 0 16px;
-  }
+  padding: 0 var(--gutter);
 }
 
 /* Uppercase micro-labels with wide letter-spacing */
@@ -52,32 +52,38 @@
 }
 
 .page-title {
-  font-size: 34px;
+  font-size: var(--fs-title);
   font-weight: 300;
-  letter-spacing: -0.03em;
-  line-height: 1.15;
-}
-@media (max-width: 640px) {
-  .page-title {
-    font-size: 26px;
-  }
+  letter-spacing: -0.035em;
+  line-height: 1.1;
 }
 .page-subtitle {
-  margin-top: 8px;
-  font-size: 14px;
+  margin-top: var(--s3);
+  font-size: 14.5px;
+  line-height: 1.6;
   color: var(--muted);
-  max-width: 460px;
+  max-width: 520px;
+}
+/* Small uppercase label above a page title: where you are. */
+.page-eyebrow {
+  display: block;
+  margin-bottom: var(--s3);
 }
 
-/* Page header used by Connect screens */
+/* Page header used by Connect screens: editorial title left, actions right, on one baseline. */
 .page-head {
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
-  gap: 16px;
+  gap: var(--s5);
   flex-wrap: wrap;
-  padding: 48px 0 28px;
+  padding: var(--s8) 0 var(--s6);
   border-bottom: var(--hairline);
+}
+@media (max-width: 640px) {
+  .page-head {
+    padding: var(--s7) 0 var(--s5);
+  }
 }
 
 .stack {

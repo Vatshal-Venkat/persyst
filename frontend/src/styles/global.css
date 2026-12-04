@@ -112,3 +112,27 @@ pre,
   clip: rect(0 0 0 0);
   white-space: nowrap;
 }
+
+/* Theme switch, View Transitions path: we drive the reveal (a growing circle) from JS, so
+   turn off the default cross-fade and keep the new snapshot on top. */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+::view-transition-new(root) {
+  z-index: 2;
+}
+
+/* Theme switch, fallback path (no View Transitions): every colour eases at once. */
+html.theme-fading,
+html.theme-fading *,
+html.theme-fading *::before,
+html.theme-fading *::after {
+  transition:
+    background-color 520ms cubic-bezier(0.65, 0, 0.35, 1),
+    color 520ms cubic-bezier(0.65, 0, 0.35, 1),
+    border-color 520ms cubic-bezier(0.65, 0, 0.35, 1),
+    fill 520ms cubic-bezier(0.65, 0, 0.35, 1),
+    stroke 520ms cubic-bezier(0.65, 0, 0.35, 1) !important;
+}

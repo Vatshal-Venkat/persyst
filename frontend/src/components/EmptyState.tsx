@@ -27,16 +27,16 @@ export function EmptyState({
   return (
     <div className="empty-state">
       <ThinkingOrbs size="large" mood="idle" />
-      <span className="micro empty-eyebrow">Persyst</span>
       <h1 className="page-title empty-title">{name ? `Ask anything, ${name}.` : "Ask anything about your data."}</h1>
       <p className="page-subtitle">
         {hasSources
-          ? "Answers come straight from your company's connected sources, with the query and the result table shown."
+          ? "Answers come from your connected sources, with the query and the result shown."
           : "No data sources are available to you yet. A company admin can connect one in Connect."}
       </p>
 
       {sources.length > 0 && (
         <ul className="empty-sources" aria-label="Sources this can answer from">
+          <li className="micro empty-sources-label">Answering from</li>
           {sources.map((s) => (
             <li key={s.id} className="empty-source">
               <StatusOrb state={sourceOrbState("connected")} label={SOURCE_STATUS_LABEL.connected} />
@@ -48,9 +48,12 @@ export function EmptyState({
 
       {hasSources ? (
         <div className="empty-examples">
-          {examples.map((q) => (
+          {examples.map((q, i) => (
             <button key={q} type="button" className="empty-example" onClick={() => onExample(q)}>
-              <span>{q}</span>
+              <span className="empty-example-num tabular" aria-hidden="true">
+                {String(i + 1).padStart(2, "0")}
+              </span>
+              <span className="empty-example-text">{q}</span>
               <IconArrowRight className="empty-example-arrow" />
             </button>
           ))}

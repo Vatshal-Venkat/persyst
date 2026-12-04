@@ -5,18 +5,16 @@
   align-items: center;
   justify-content: center;
   text-align: center;
-  padding: 48px 0 64px;
-}
-.empty-eyebrow {
-  margin-top: 22px;
+  padding: var(--s4) 0 var(--s6);
 }
 .empty-title {
-  margin-top: 8px;
+  margin-top: var(--s4);
+  font-size: var(--fs-display);
+  letter-spacing: -0.04em;
 }
 .empty-state .page-subtitle {
-  margin-left: auto;
-  margin-right: auto;
-  max-width: 480px;
+  margin: var(--s2) auto 0;
+  max-width: 560px;
 }
 
 /* Quiet proof-of-life: which real sources the question will be answered from. */
@@ -24,30 +22,33 @@
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 8px;
-  margin-top: 22px;
-  max-width: 560px;
+  align-items: center;
+  gap: var(--s2);
+  margin: var(--s4) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.empty-sources-label {
+  margin-right: var(--s1);
 }
 .empty-source {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  padding: 5px 12px 5px 10px;
+  padding: 4px 12px 4px 10px;
   border: var(--hairline);
   border-radius: var(--radius-pill);
   font-size: 12.5px;
   color: var(--muted);
 }
 
-/* Suggested questions: a bordered grid, not pills, so this reads as a real surface rather
-   than a sparse row of chips. */
+/* Suggested questions: a compact, numbered hairline grid that lines up with the composer. */
 .empty-examples {
   display: grid;
-  grid-template-columns: repeat(2, minmax(240px, 1fr));
-  gap: 0;
-  margin-top: 32px;
-  max-width: 680px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-top: var(--s6);
   width: 100%;
+  max-width: var(--column);
   border-top: var(--hairline);
   border-left: var(--hairline);
 }
@@ -57,22 +58,35 @@
   }
 }
 .empty-example {
-  display: flex;
+  display: grid;
+  grid-template-columns: 28px 1fr 15px;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 16px 18px;
+  gap: var(--s2);
+  min-height: 52px;
+  padding: var(--s3) var(--s4);
   border-right: var(--hairline);
   border-bottom: var(--hairline);
   text-align: left;
-  font-size: 14px;
-  transition: background-color var(--t-fast) var(--ease);
+  font-size: 13.5px;
+  color: var(--gray-5);
+  transition:
+    background-color var(--t-fast) var(--ease),
+    color var(--t-fast) var(--ease);
 }
 .empty-example:hover {
   background: var(--gray-1);
+  color: var(--ink);
+}
+.empty-example-num {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+.empty-example-text {
+  min-width: 0;
 }
 .empty-example-arrow {
-  flex: none;
   color: var(--muted);
   opacity: 0;
   transform: translateX(-4px);
@@ -87,4 +101,12 @@
 
 .empty-cta {
   margin-top: 28px;
+}
+
+/* Short viewports (most laptops): anchor to the top so the suggestions clear the composer. */
+@media (max-height: 1000px) {
+  .empty-state {
+    justify-content: flex-start;
+    padding-top: 0;
+  }
 }

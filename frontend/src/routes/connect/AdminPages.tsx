@@ -36,6 +36,7 @@ export function WelcomePage() {
     <>
       <div className="page-head">
         <div>
+          <span className="micro page-eyebrow">Workspace · Getting started</span>
           <h1 className="page-title">Welcome{me ? `, ${me.user.full_name.split(" ")[0]}` : ""}.</h1>
           <p className="page-subtitle">Four steps to your first answer.</p>
         </div>
@@ -85,6 +86,7 @@ export function PeoplePage() {
     <>
       <div className="page-head">
         <div>
+          <span className="micro page-eyebrow">Workspace · Team</span>
           <h1 className="page-title">People</h1>
           <p className="page-subtitle">
             Teammates sign in with your Tenant ID <span className="tenant-code">{me?.tenant.tenant_id}</span>, their username and password.
@@ -333,6 +335,7 @@ export function UsagePage() {
     <>
       <div className="page-head">
         <div>
+          <span className="micro page-eyebrow">Workspace · Usage</span>
           <h1 className="page-title">Usage</h1>
           <p className="page-subtitle">This month, since {new Date(u.month_start).toLocaleDateString()}.</p>
         </div>
@@ -423,6 +426,7 @@ export function AuditPage() {
     <>
       <div className="page-head">
         <div>
+          <span className="micro page-eyebrow">Workspace · Security</span>
           <h1 className="page-title">Audit log</h1>
           <p className="page-subtitle">Sign-ins, people, connector and data-access changes, newest first.</p>
         </div>

@@ -106,6 +106,7 @@ function Tenants() {
     <>
       <div className="page-head">
         <div>
+          <span className="micro page-eyebrow">Platform · Tenants</span>
           <h1 className="page-title">Companies</h1>
           <p className="page-subtitle">Metadata only. The console can't read any company's data or chats.</p>
         </div>
@@ -165,6 +166,7 @@ function Requests() {
     <>
       <div className="page-head">
         <div>
+          <span className="micro page-eyebrow">Platform · Requests</span>
           <h1 className="page-title">Connector requests</h1>
           <p className="page-subtitle">Grouped across companies, most requested first. Status changes notify every requester.</p>
         </div>

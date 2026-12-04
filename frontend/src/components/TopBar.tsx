@@ -26,13 +26,18 @@ export function TopBar({ mode, center, actions }: { mode: Mode; center?: ReactNo
         {center}
       </div>
       <div className="topbar-right">
-        <StatusOrb
-          state={healthState}
-          label={healthState === "up" ? "All systems working" : healthState === "degraded" ? "Responding slowly" : "Service unavailable"}
-        />
-        {actions}
-        {admin && <UsageMenu />}
-        <ThemeToggle />
+        <div className="toolbar" role="toolbar" aria-label="Tools">
+          <span className="toolbar-status">
+            <StatusOrb
+              state={healthState}
+              label={healthState === "up" ? "All systems working" : healthState === "degraded" ? "Responding slowly" : "Service unavailable"}
+            />
+          </span>
+          <span className="toolbar-sep" aria-hidden="true" />
+          {actions}
+          {admin && <UsageMenu />}
+          <ThemeToggle />
+        </div>
         <AccountMenu />
       </div>
     </header>

@@ -1,11 +1,14 @@
 .conversation {
-  padding: 24px 0 48px;
+  padding: var(--s6) 0 var(--s8);
 }
 .exchange + .exchange {
   border-top: var(--hairline);
 }
 .exchange {
-  padding-top: 26px;
+  padding-top: var(--s7);
+}
+.exchange:first-child {
+  padding-top: var(--s5);
 }
 .question {
   display: flex;
@@ -17,8 +20,10 @@
   margin-bottom: 4px;
 }
 .question-text {
-  font-size: 17px;
-  line-height: 1.5;
+  font-size: 21px;
+  font-weight: 300;
+  letter-spacing: -0.02em;
+  line-height: 1.4;
   max-width: 85%;
   white-space: pre-wrap;
   word-break: break-word;

@@ -1,42 +1,92 @@
-.connect-nav {
-  border-bottom: var(--hairline);
-  background: var(--paper);
+/* Workspace frame: sticky section sidebar | page, on the wide grid. */
+.connect-frame {
+  display: grid;
+  grid-template-columns: var(--sidebar) minmax(0, 1fr);
+  column-gap: var(--s8);
+  align-items: start;
 }
-.connect-nav-inner {
+.connect-side {
+  position: sticky;
+  top: 0;
   display: flex;
-  gap: 24px;
-  overflow-x: auto;
-  overflow-y: hidden;
-  scrollbar-width: none;
+  flex-direction: column;
+  padding: var(--s8) 0 var(--s6);
 }
-.connect-nav-inner::-webkit-scrollbar {
-  display: none;
+.connect-side-label {
+  padding: 0 0 var(--s4) var(--s4);
 }
-.connect-nav-link {
+.connect-side-link {
   position: relative;
-  padding: 11px 0;
-  font-size: 12.5px;
+  padding: 9px 0 9px var(--s4);
+  font-size: 13.5px;
   color: var(--muted);
   border: 0;
   white-space: nowrap;
-  transition: color var(--t-fast) var(--ease);
+  transition:
+    color var(--t-fast) var(--ease),
+    padding-left var(--t) var(--ease);
 }
-.connect-nav-link:hover,
-.connect-nav-link.is-active {
-  color: var(--ink);
-}
-.connect-nav-link.is-active::after {
+/* A hairline rail; the active section gets an ink tick on it. */
+.connect-side-link::before {
   content: "";
   position: absolute;
   left: 0;
-  right: 0;
+  top: 0;
   bottom: 0;
-  height: 1px;
+  width: 1px;
+  background: var(--line);
+}
+.connect-side-link:hover {
+  color: var(--ink);
+  padding-left: calc(var(--s4) + 3px);
+}
+.connect-side-link.is-active {
+  color: var(--ink);
+}
+.connect-side-link.is-active::before {
   background: var(--ink);
+}
+@media (max-width: 960px) {
+  .connect-frame {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .connect-side {
+    position: static;
+    flex-direction: row;
+    gap: var(--s5);
+    padding: var(--s3) 0 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+    border-bottom: var(--hairline);
+  }
+  .connect-side::-webkit-scrollbar {
+    display: none;
+  }
+  .connect-side-label {
+    display: none;
+  }
+  .connect-side-link {
+    padding: 10px 0;
+  }
+  .connect-side-link:hover {
+    padding-left: 0;
+  }
+  .connect-side-link::before {
+    top: auto;
+    left: 0;
+    right: 0;
+    width: auto;
+    height: 1px;
+    background: transparent;
+  }
+  .connect-side-link.is-active::before {
+    background: var(--ink);
+  }
 }
 
 .connect-page {
-  padding-bottom: 80px;
+  min-width: 0;
+  padding-bottom: var(--s9);
 }
 .section {
   padding: 28px 0;
@@ -51,20 +101,70 @@
   margin-bottom: 16px;
 }
 
-/* Quick status strip above the connector list */
-.connectors-stats {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 20px;
-  padding: 18px 0;
+/* Big-number stat grid (connectors, usage): hairline cells, numbers in light display type. */
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   border-bottom: var(--hairline);
-  font-size: 13px;
 }
-.connectors-stat {
+.stat-cell {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  padding: var(--s6) var(--s5) var(--s6) 0;
+}
+.stat-cell + .stat-cell {
+  padding-left: var(--s5);
+  border-left: var(--hairline);
+}
+.stat-num {
+  font-size: 40px;
+  font-weight: 300;
+  letter-spacing: -0.04em;
+  line-height: 1;
+}
+.stat-label {
   display: inline-flex;
   align-items: center;
   gap: 7px;
+  font-size: 10.5px;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.16em;
+  color: var(--muted);
+}
+@media (max-width: 560px) {
+  .stat-num {
+    font-size: 30px;
+  }
+  .stat-cell + .stat-cell {
+    padding-left: var(--s3);
+  }
+}
+
+/* Column labels above a hairline list (same grid as .list-row). */
+.list-head {
+  display: grid;
+  grid-template-columns: 9px minmax(140px, 1.4fr) minmax(90px, 1fr) minmax(90px, 1fr) 110px;
+  gap: var(--s4);
+  padding: var(--s5) var(--s2) var(--s3);
+  border-bottom: var(--hairline);
+  font-size: 10px;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  color: var(--muted);
+}
+.list-head > :last-child {
+  text-align: right;
+}
+@media (max-width: 720px) {
+  .list-head {
+    grid-template-columns: 9px 1fr auto;
+  }
+  .list-head .hide-sm {
+    display: none;
+  }
 }
 
 /* No connectors yet: the usual Empty block, plus one-click shortcuts for common tools */
@@ -81,14 +181,18 @@
 /* Hairline list rows (no cards) */
 .list-row {
   display: grid;
-  grid-template-columns: 9px minmax(140px, 1.4fr) minmax(90px, 1fr) minmax(90px, 1fr) auto;
+  grid-template-columns: 9px minmax(140px, 1.4fr) minmax(90px, 1fr) minmax(90px, 1fr) 110px;
   align-items: center;
-  gap: 16px;
-  padding: 14px 4px;
+  gap: var(--s4);
+  min-height: 64px;
+  padding: var(--s3) var(--s2);
   border-bottom: var(--hairline);
   font-size: 14px;
   color: inherit;
   transition: background-color var(--t-fast) var(--ease);
+}
+.list-row > :last-child {
+  text-align: right;
 }
 .list-row-name {
   display: flex;
@@ -125,16 +229,16 @@ a.list-row:hover {
 .catalog-tools {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: var(--s3);
   align-items: center;
-  padding: 20px 0;
+  padding: var(--s6) 0 var(--s5);
 }
 .catalog-tools .input {
   max-width: 320px;
 }
 .catalog-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
   border-top: var(--hairline);
   border-left: var(--hairline);
 }
@@ -142,13 +246,20 @@ a.list-row:hover {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 8px;
-  min-height: 118px;
-  padding: 16px;
+  gap: var(--s2);
+  min-height: 164px;
+  padding: var(--s5);
   border-right: var(--hairline);
   border-bottom: var(--hairline);
   text-align: left;
-  transition: background-color var(--t-fast) var(--ease);
+  transition: background-color var(--t) var(--ease);
+}
+.catalog-tile .catalog-mark {
+  margin-bottom: var(--s3);
+  transition: border-color var(--t) var(--ease);
+}
+.catalog-tile:hover .catalog-mark {
+  border-color: var(--ink);
 }
 .catalog-tile:hover {
   background: var(--gray-1);
@@ -159,8 +270,8 @@ a.list-row:hover {
 .catalog-mark {
   display: grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
+  width: 34px;
+  height: 34px;
   border: var(--hairline-strong);
   border-radius: 50%;
   font-family: var(--mono);
@@ -168,7 +279,8 @@ a.list-row:hover {
   letter-spacing: 0.02em;
 }
 .catalog-name {
-  font-size: 13.5px;
+  font-size: 15px;
+  letter-spacing: -0.01em;
 }
 .catalog-desc {
   font-size: 12px;
@@ -176,7 +288,7 @@ a.list-row:hover {
   line-height: 1.45;
 }
 .catalog-section-title {
-  padding: 32px 0 12px;
+  padding: var(--s8) 0 var(--s3);
 }
 
 /* Wizard */

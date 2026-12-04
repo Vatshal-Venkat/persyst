@@ -5,8 +5,13 @@ import { notifications } from "../lib/api/endpoints";
 import type { Notifications } from "../lib/api/types";
 import { useAuth } from "../lib/auth";
 import { relativeTime } from "../lib/format";
-import { IconUser } from "./icons";
 import { CopyPill, Dropdown, IconButton } from "./ui/ui";
+
+function initials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  const letters = parts.length > 1 ? parts[0]![0]! + parts[parts.length - 1]![0]! : (parts[0] ?? "?").slice(0, 2);
+  return letters.toUpperCase();
+}
 
 export function AccountMenu() {
   const { me, logout } = useAuth();
@@ -31,11 +36,18 @@ export function AccountMenu() {
     <Dropdown
       width={300}
       trigger={({ open, toggle }) => (
-        <IconButton label={unread ? `Account, ${unread} unread notifications` : "Account"} aria-expanded={open} onClick={() => {
-          toggle();
-          if (!open) void load();
-        }}>
-          <IconUser />
+        <IconButton
+          className="avatar-btn"
+          label={unread ? `Account, ${unread} unread notifications` : "Account"}
+          aria-expanded={open}
+          onClick={() => {
+            toggle();
+            if (!open) void load();
+          }}
+        >
+          <span className="avatar-initials" aria-hidden="true">
+            {initials(me.user.full_name)}
+          </span>
           {unread > 0 && <span className="icon-badge" aria-hidden="true" />}
         </IconButton>
       )}

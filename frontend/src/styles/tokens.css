@@ -18,4 +18,9 @@
   --radius-pill:999px; --radius:2px;
   --ease:cubic-bezier(0.22,1,0.36,1); --ease-in-out:cubic-bezier(0.65,0,0.35,1);
   --t-fast:160ms; --t:320ms; --t-slow:700ms; --column:760px;
+  /* Layout system (no colours): one wide workspace grid, fluid gutters, an 8px rhythm. */
+  --wide:1180px; --sidebar:212px; --topbar-h:60px;
+  --gutter:clamp(16px, 3.2vw, 40px);
+  --s1:4px; --s2:8px; --s3:12px; --s4:16px; --s5:24px; --s6:32px; --s7:48px; --s8:64px; --s9:96px;
+  --fs-display:clamp(34px, 3.6vw, 48px); --fs-title:clamp(28px, 2.6vw, 36px);
 }

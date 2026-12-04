@@ -37,9 +37,9 @@ function Lazy({ children }: { children: ReactNode }) {
   return (
     <Suspense
       fallback={
-        <Centered>
+        <div className="lazy-loading">
           <Loading />
-        </Centered>
+        </div>
       }
     >
       {children}

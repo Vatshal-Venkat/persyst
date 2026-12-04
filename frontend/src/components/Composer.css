@@ -1,7 +1,7 @@
 /* Paper -> transparent fade upwards: the only gradient in the UI. */
 .composer-wrap {
   position: relative;
-  padding: 0 0 14px;
+  padding: 0 0 var(--s4);
   background: var(--paper);
 }
 .composer-wrap::before {
@@ -20,7 +20,7 @@
   display: flex;
   align-items: flex-end;
   gap: 10px;
-  padding: 8px 8px 8px 18px;
+  padding: 10px 10px 10px 20px;
   border: var(--hairline-strong);
   border-radius: var(--radius);
   background: var(--paper);

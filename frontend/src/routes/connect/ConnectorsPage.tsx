@@ -41,6 +41,7 @@ export function ConnectorsPage() {
     <>
       <div className="page-head">
         <div>
+          <span className="micro page-eyebrow">Workspace · Sources</span>
           <h1 className="page-title">Connectors</h1>
           <p className="page-subtitle">Sources Persyst can answer from. Nothing is visible to the AI until you choose it.</p>
         </div>
@@ -50,18 +51,34 @@ export function ConnectorsPage() {
       </div>
 
       {counts.total > 0 && (
-        <div className="connectors-stats" aria-label="Connector status">
-          <span className="connectors-stat">
-            <StatusOrb state="up" />
-            <b className="tabular">{counts.connected}</b> connected
-          </span>
-          {counts.attention > 0 && (
-            <span className="connectors-stat">
-              <StatusOrb state="error" />
-              <b className="tabular">{counts.attention}</b> need{counts.attention === 1 ? "s" : ""} attention
+        <div className="stat-grid" aria-label="Connector status">
+          <div className="stat-cell">
+            <span className="stat-num tabular">{counts.connected}</span>{" "}
+            <span className="stat-label">
+              <StatusOrb state="up" />
+              connected
             </span>
-          )}
-          <span className="connectors-stat muted">{counts.total} total</span>
+          </div>
+          <div className="stat-cell">
+            <span className="stat-num tabular">{counts.attention}</span>{" "}
+            <span className="stat-label">
+              {counts.attention > 0 && <StatusOrb state="error" />}
+              need{counts.attention === 1 ? "s" : ""} attention
+            </span>
+          </div>
+          <div className="stat-cell">
+            <span className="stat-num tabular">{counts.total}</span> <span className="stat-label">total</span>
+          </div>
+        </div>
+      )}
+
+      {!!list.data?.length && (
+        <div className="list-head" aria-hidden="true">
+          <span />
+          <span>Name</span>
+          <span className="hide-sm">Type</span>
+          <span className="hide-sm">Description</span>
+          <span>Status</span>
         </div>
       )}
 
@@ -165,6 +182,7 @@ export function CatalogPage() {
     <>
       <div className="page-head">
         <div>
+          <span className="micro page-eyebrow">Connectors · Catalog</span>
           <h1 className="page-title">Add a connector</h1>
           <p className="page-subtitle">Pick your tool. If it isn't here, build your own or ask us to add it.</p>
         </div>
@@ -228,6 +246,7 @@ export function RequestsPage() {
     <>
       <div className="page-head">
         <div>
+          <span className="micro page-eyebrow">Workspace · Requests</span>
           <h1 className="page-title">Requests</h1>
           <p className="page-subtitle">Connectors you've asked us to add.</p>
         </div>
