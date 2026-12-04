@@ -13,8 +13,11 @@ from __future__ import annotations
 import asyncio
 import os
 import secrets
+import subprocess
 import sys
+import time
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -105,11 +108,74 @@ async def seed_demo_shop(admin_uri: str) -> None:
         await conn.close()
 
 
+def _pid_alive(pid: int) -> bool:
+    if os.name == "nt":
+        # Fixed command; the only input is an integer pid from Postgres's own lock file.
+        out = subprocess.run(  # noqa: S603
+            ["tasklist", "/FI", f"PID eq {pid}", "/NH"],  # noqa: S607
+            capture_output=True,
+            text=True,
+            check=False,
+        ).stdout
+        return "postgres" in (out or "").lower()
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return False
+    return True
+
+
+def _clear_stale_pid() -> None:
+    """A Postgres that died uncleanly (closed terminal, reboot) leaves postmaster.pid behind.
+    pgserver then trusts it and connects to a port nobody listens on. Move it aside."""
+    pid_file = DATA_DIR / "postmaster.pid"
+    if not pid_file.exists():
+        return
+    try:
+        pid = int(pid_file.read_text(encoding="utf-8").splitlines()[0])
+    except (ValueError, IndexError, OSError):
+        pid = -1
+    if pid > 0 and _pid_alive(pid):
+        return
+    pid_file.replace(DATA_DIR / f"postmaster.pid.stale-{int(time.time())}")
+    print("Removed a stale lock file from a Postgres that didn't shut down cleanly.")
+
+
+def _wait_until_ready(timeout: float = 180) -> bool:
+    """After an unclean shutdown Postgres runs crash recovery, which can outlast pg_ctl's 10s."""
+    log = DATA_DIR / "log"
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            tail = log.read_text(encoding="utf-8", errors="replace")[-2000:]
+        except OSError:
+            tail = ""
+        if any("ready to accept connections" in line for line in tail.splitlines()[-3:]):
+            return True
+        time.sleep(2)
+    return False
+
+
+def _start_server(pgserver: Any) -> Any:
+    try:
+        return pgserver.get_server(DATA_DIR, cleanup_mode=None)
+    except subprocess.TimeoutExpired:
+        print("Postgres is recovering from an unclean shutdown; waiting for it...")
+        if not _wait_until_ready():
+            raise SystemExit(f"Postgres didn't become ready. Check {DATA_DIR / 'log'}.") from None
+        # pgserver cached the half-started instance; forget it so the retry attaches to the
+        # server that has now finished recovery.
+        pgserver.postgres_server.PostgresServer._instances.clear()
+        return pgserver.get_server(DATA_DIR, cleanup_mode=None)
+
+
 def main() -> None:
     import pgserver  # type: ignore[import-untyped]
 
     DATA_DIR.mkdir(parents=True, exist_ok=True)
-    server = pgserver.get_server(DATA_DIR, cleanup_mode=None)
+    if "--stop" not in sys.argv:
+        _clear_stale_pid()
+    server = _start_server(pgserver)
     if "--stop" in sys.argv:
         server.cleanup()
         print("Stopped dev Postgres.")

@@ -308,7 +308,8 @@ async def test_github_test_connection_and_discovery() -> None:
     }
     first = api.calls[0]
     assert first.headers["Authorization"] == f"Bearer {GH_TOKEN}"
-    assert first.headers["Accept"] == "application/vnd.github+json"
+    # text-match variant so code search returns snippets; harmless for other endpoints.
+    assert first.headers["Accept"] == "application/vnd.github.text-match+json"
     assert first.headers["X-GitHub-Api-Version"] == "2026-03-10"
     assert first.headers["Host"] == "api.github.com"
 
@@ -318,6 +319,9 @@ async def test_github_test_connection_and_discovery() -> None:
     assert objs["acme/api"].kind == "project"
     ops = {o.path for o in snapshot.objects if o.kind == "operation"}
     assert ops == {
+        "list_repo_files",
+        "search_code",
+        "get_file",
         "search_issues_and_prs",
         "get_issue",
         "list_pull_requests",
@@ -402,6 +406,111 @@ async def test_github_list_pull_requests_fixture() -> None:
     assert result.rows[0][:6] == [1, "PR 1", "open", False, "octocat", "feature-1"]
     assert len(result.rows) == 2 and result.truncated is False
     assert result.columns[0].type == "integer"
+
+
+async def test_github_code_tools_tree_search_and_file() -> None:
+    import base64
+
+    api = github_api()
+    api.add(
+        "GET",
+        "/repos/acme/api/git/trees/HEAD",
+        {
+            "tree": [
+                {"path": "app/core/config.py", "type": "blob", "size": 120},
+                {"path": "app", "type": "tree"},
+            ]
+        },
+    )
+    api.add(
+        "GET",
+        "/search/code",
+        {
+            "items": [
+                {
+                    "path": "app/core/config.py",
+                    "html_url": "https://github.com/acme/api/blob/main/app/core/config.py",
+                    "repository": {"full_name": "acme/api"},
+                    "text_matches": [{"fragment": "class Settings(BaseSettings):"}],
+                },
+                # A result from a repo that isn't exposed must be dropped.
+                {"path": "leak.py", "repository": {"full_name": "evil/other"}},
+            ]
+        },
+    )
+    source = b"from pydantic import BaseModel\n\nclass Settings(BaseSettings):\n    debug: bool = False\n"
+    api.add(
+        "GET",
+        "/repos/acme/api/contents/app/core/config.py",
+        {
+            "path": "app/core/config.py",
+            "type": "file",
+            "size": len(source),
+            "content": base64.b64encode(source).decode(),
+            "html_url": "u",
+        },
+    )
+    ctx, exposed = await github_setup(api, ["acme/api"])  # repo only: curated GET tools on
+
+    api.calls.clear()
+    tree = await ENGINE.call_tool(
+        ctx, "list_repo_files", {"repo": "acme/api"}, exposed, max_rows=100
+    )
+    assert api.calls[0].url.path == "/repos/acme/api/git/trees/HEAD"
+    assert api.calls[0].url.params["recursive"] == "1"
+    assert tree.result.rows[0][:2] == ["app/core/config.py", "blob"]
+
+    api.calls.clear()
+    found = await ENGINE.call_tool(
+        ctx, "search_code", {"q": "Settings language:python"}, exposed, max_rows=100
+    )
+    assert api.calls[0].url.params["q"] == "Settings language:python repo:acme/api"
+    assert [r[0] for r in found.result.rows] == ["app/core/config.py"]
+    assert found.result.rows[0][2] == "class Settings(BaseSettings):"
+
+    api.calls.clear()
+    read = await ENGINE.call_tool(
+        ctx,
+        "get_file",
+        {"repo": "acme/api", "file_path": "app/core/config.py"},
+        exposed,
+        max_rows=100,
+    )
+    assert api.calls[0].url.path == "/repos/acme/api/contents/app/core/config.py"
+    content = read.result.rows[0][3]
+    assert "3| class Settings(BaseSettings):" in content
+    assert content.startswith("1| from pydantic")
+
+
+@pytest.mark.parametrize(
+    ("args", "code"),
+    [
+        ({"q": "secret repo:evil/other"}, "scope"),
+        ({"q": "token org:evil"}, "scope"),
+        ({"q": "a OR b"}, "search_rejected"),
+        ({"q": "Settings", "repo": "evil/other"}, "scope"),
+    ],
+)
+async def test_github_code_search_stays_in_exposed_repos(args: dict[str, Any], code: str) -> None:
+    api = github_api()
+    ctx, exposed = await github_setup(api, ["acme/api"])
+    api.calls.clear()
+    with pytest.raises(ToolRejected) as err:
+        await ENGINE.call_tool(ctx, "search_code", args, exposed, max_rows=100)
+    assert err.value.code == code
+    assert api.calls == []
+
+
+@pytest.mark.parametrize("file_path", ["../../etc/passwd", "app/../../x", "a//b", "a\\b", "/"])
+async def test_github_get_file_rejects_path_tricks(file_path: str) -> None:
+    api = github_api()
+    ctx, exposed = await github_setup(api, ["acme/api"])
+    api.calls.clear()
+    with pytest.raises(ToolRejected):
+        await ENGINE.call_tool(
+            ctx, "get_file", {"repo": "acme/api", "file_path": file_path}, exposed, max_rows=100
+        )
+    assert api.calls == []
 
 
 async def test_github_pagination_and_row_cap() -> None:

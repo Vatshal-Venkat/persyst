@@ -30,6 +30,7 @@ from app.connectors.engines.rest.saas_scope import content_id_cql, restrict_cql
 from app.connectors.engines.rest.scope import (
     github_repo_of,
     issue_project,
+    restrict_github_code_search,
     restrict_github_search,
     restrict_jql,
 )
@@ -539,7 +540,8 @@ class RestEngine(ToolEngine):
         limit = min(int(args.get(LIMIT_PARAM) or max_rows), max_rows)
         in_scope = self._apply_scope(op, values, scope_ids)
 
-        path, params, body = self._build_request(op.request, values, op.path_scope_params)
+        multi = op.path_scope_params | set(op.request.segments)
+        path, params, body = self._build_request(op.request, values, multi)
         shown = "&".join(f"{k}={v}" for k, v in params)
         display = f"{op.request.method} {display_url(path + ('?' + shown if shown else ''))}"
         started = time.perf_counter()
@@ -632,14 +634,19 @@ class RestEngine(ToolEngine):
                     return issue_project(get_path(item, "key")) in keys
 
                 keep = keep_issue
-            elif rule.type == "github_search":
+            elif rule.type in ("github_search", "github_code_search"):
                 repos = scope_ids
                 chosen = values.pop(rule.repo_param, None) if rule.repo_param else None
                 if chosen is not None:
                     if not isinstance(chosen, str) or chosen.lower() not in allowed:
                         raise ToolRejected("scope", f"{str(chosen)[:100]!r} isn't exposed.")
                     repos = [allowed[chosen.lower()]]
-                values[rule.param] = restrict_github_search(str(value or ""), repos)
+                restrict = (
+                    restrict_github_code_search
+                    if rule.type == "github_code_search"
+                    else restrict_github_search
+                )
+                values[rule.param] = restrict(str(value or ""), repos)
                 lowered = {r.lower() for r in repos}
 
                 def keep_repo(item: Any, lowered: set[str] = lowered) -> bool:

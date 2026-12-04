@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+import binascii
 import json
 import re
 from html.parser import HTMLParser
@@ -86,6 +88,30 @@ def html_text(value: Any) -> Any:
     return re.sub(r"\s*\n\s*", "\n", text).strip()
 
 
+def base64_lines(value: Any) -> Any:
+    """Decode base64 file content (GitHub contents API) and number the lines ("12| code"),
+    so answers can point at exact lines. Binary or undecodable content becomes a note."""
+    if not isinstance(value, str) or not value:
+        return value
+    try:
+        raw = base64.b64decode(value.replace("\n", ""), validate=False)
+    except (binascii.Error, ValueError):
+        return "(could not decode file content)"
+    if b"\x00" in raw[:8000]:
+        return "(binary file: not shown)"
+    lines = raw.decode("utf-8", errors="replace").splitlines()
+    width = len(str(len(lines)))
+    return "\n".join(f"{i:>{width}}| {line}" for i, line in enumerate(lines, 1))
+
+
+def _format(value: Any, fmt: str) -> Any:
+    if fmt == "html_text":
+        return html_text(value)
+    if fmt == "base64_lines":
+        return base64_lines(value)
+    return value
+
+
 def cell(value: Any, max_chars: int = MAX_CELL_CHARS) -> Any:
     if isinstance(value, list) and all(
         v is None or isinstance(v, (str, int, float, bool)) for v in value
@@ -134,12 +160,7 @@ def to_table(
         names = [c.name for c in mapping.columns]
         rows = [
             [
-                cell(
-                    html_text(get_path(item, c.path))
-                    if c.format == "html_text"
-                    else get_path(item, c.path),
-                    c.max_chars or MAX_CELL_CHARS,
-                )
+                cell(_format(get_path(item, c.path), c.format), c.max_chars or MAX_CELL_CHARS)
                 for c in mapping.columns
             ]
             for item in items

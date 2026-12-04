@@ -48,8 +48,26 @@ def to_jsonable(value: Any) -> Any:
     return str(value)
 
 
-def rows_for_llm(result: QueryResult, max_rows: int = 50, max_chars: int = 8000) -> str:
-    """A compact, size-capped view of a result for the model (it never sees everything)."""
+def _shorten_cells(row: list[Any], budget: int) -> list[Any]:
+    """Cut the row's long text cells so it fits `budget` chars (keeps their starts)."""
+    out = list(row)
+    longest = sorted(
+        (i for i, v in enumerate(out) if isinstance(v, str) and len(v) > 200),
+        key=lambda i: -len(out[i]),
+    )
+    for i in longest:
+        excess = len(json.dumps(out, default=str)) - budget
+        if excess <= 0:
+            break
+        keep = max(200, len(out[i]) - excess - 40)
+        out[i] = out[i][:keep] + f"\n…[cut: {len(out[i]) - keep} more chars]"
+    return out
+
+
+def rows_for_llm(result: QueryResult, max_rows: int = 50, max_chars: int = 16000) -> str:
+    """A compact, size-capped view of a result for the model (it never sees everything).
+    Halves the rows until it fits; a single row that is still too big (a whole source file)
+    has its long cells shortened instead of being dropped."""
     rows = result.rows[:max_rows]
     while True:
         payload = {
@@ -62,4 +80,8 @@ def rows_for_llm(result: QueryResult, max_rows: int = 50, max_chars: int = 8000)
         text = json.dumps(payload, default=str, separators=(",", ":"))
         if len(text) <= max_chars or not rows:
             return text
-        rows = rows[: max(len(rows) // 2, 0)]
+        if len(rows) == 1:
+            payload["rows"] = [_shorten_cells(rows[0], max_chars - 300)]
+            payload["cells_shortened"] = True
+            return json.dumps(payload, default=str, separators=(",", ":"))
+        rows = rows[: max(len(rows) // 2, 1)]

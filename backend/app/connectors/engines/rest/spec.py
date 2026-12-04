@@ -61,12 +61,23 @@ class RequestTemplate(_Strict):
     # POST only: top-level JSON body fields. A value that is exactly "{param}" is filled from
     # that param (omitted when unset); anything else is sent literally.
     body_fields: dict[str, Any] = Field(default_factory=dict)
+    # Path params that may hold several segments (a file path like "app/core/config.py").
+    # Each segment is still validated and percent-encoded on its own: no "", ".", ".." or "\\".
+    segments: list[str] = Field(default_factory=list)
 
     @field_validator("path")
     @classmethod
     def _path(cls, value: str) -> str:
         check_path_template(value)
         return value
+
+    @model_validator(mode="after")
+    def _segments(self) -> RequestTemplate:
+        in_path = set(PLACEHOLDER.findall(self.path))
+        for name in self.segments:
+            if name not in in_path:
+                raise ValueError(f"segments: {name!r} isn't a path placeholder")
+        return self
 
     def placeholders(self) -> set[str]:
         names = set(PLACEHOLDER.findall(self.path))
@@ -83,7 +94,9 @@ class ColumnMap(_Strict):
     name: str = Field(min_length=1, max_length=64)
     path: str
     # html_text: strip HTML (e.g. Confluence page bodies) to plain text.
-    format: Literal["raw", "html_text"] = "raw"
+    # base64_lines: decode base64 file content (GitHub contents API) and number the lines,
+    #               so answers can cite "config.py, lines 12-40".
+    format: Literal["raw", "html_text", "base64_lines"] = "raw"
     # Longer cap than the default cell limit (e.g. page bodies).
     max_chars: int | None = Field(None, ge=1, le=20000)
 
@@ -153,6 +166,7 @@ class ScopeRule(_Strict):
     github_search:  `param` is a GitHub search query; repo:/org:/user: qualifiers are refused
                     and repo: qualifiers for the exposed repos (or `repo_param`) are injected;
                     results outside the exposed repos are dropped.
+    github_code_search: the same for GitHub code search (no is:issue/is:pr needed).
     jql:            `param` is JQL; it is wrapped as `project in (...) AND (<jql>)`; results
                     outside the exposed projects are dropped.
     jira_issue_key: the issue key's project prefix must be an exposed project.
@@ -170,6 +184,7 @@ class ScopeRule(_Strict):
     type: Literal[
         "param",
         "github_search",
+        "github_code_search",
         "jql",
         "jira_issue_key",
         "cql",
@@ -189,7 +204,7 @@ class ScopeRule(_Strict):
             if not self.field:
                 raise ValueError("scope rule 'result_field' needs field")
             check_dotted(self.field)
-        if self.repo_param and self.type not in ("github_search", "cql"):
+        if self.repo_param and self.type not in ("github_search", "github_code_search", "cql"):
             raise ValueError(f"scope rule {self.type!r} doesn't take repo_param")
         return self
 

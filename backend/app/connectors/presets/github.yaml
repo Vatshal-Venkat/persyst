@@ -5,7 +5,7 @@ name: GitHub
 category: saas
 engine: rest
 order: 51
-description: Ask about issues, pull requests, commits and CI runs in your GitHub repositories.
+description: Ask about code, issues, pull requests, commits and CI runs in your GitHub repositories.
 docs_url: https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens#creating-a-fine-grained-personal-access-token
 keywords: [git, pull requests, issues, commits, actions, ci]
 defaults: {base_url: 'https://api.github.com', auth_type: bearer}
@@ -19,7 +19,8 @@ help: |
   Persyst only reads; searches are restricted to the repositories you expose.
 spec:
   headers:
-    Accept: application/vnd.github+json
+    # text-match variant: code search results then include a snippet of each match.
+    Accept: application/vnd.github.text-match+json
     X-GitHub-Api-Version: '2026-03-10'
   test:
     request: {path: /user}
@@ -224,4 +225,82 @@ spec:
           - {name: actor, path: actor.login}
           - {name: created_at, path: created_at}
           - {name: updated_at, path: updated_at}
+          - {name: url, path: html_url}
+    # --- Code: browse the tree, search, read files. Together they let the AI answer
+    # "where is X handled?" by narrowing to a few files and reading them with line numbers.
+    - name: list_repo_files
+      description: >-
+        List every file path in an exposed repository (the whole tree, recursively). Start here
+        for "where is X handled?" questions: file and folder names usually point to the right
+        place. Then read the likely files with get_file.
+      request:
+        path: /repos/{repo}/git/trees/{branch}
+        query: {recursive: '1'}
+      params:
+        type: object
+        properties:
+          repo: {type: string, description: Repository (owner/name)}
+          branch: {type: string, maxLength: 255, default: HEAD, description: Branch, tag or commit; HEAD = the default branch}
+        required: [repo]
+        additionalProperties: false
+      scope: [{type: param, param: repo}]
+      result:
+        items: $.tree
+        columns:
+          - {name: path, path: path}
+          - {name: type, path: type}
+          - {name: size, path: size}
+    - name: search_code
+      description: >-
+        Search the code of the exposed repositories (default branch) for words or identifiers,
+        e.g. "Settings", "def login", or "database_url path:backend language:python". Qualifiers
+        path:, filename:, extension: and language: can narrow it. Returns matching files with a
+        snippet of the match. Don't use repo:/org:/user: or AND/OR; pass `repo` to search one
+        repository. Then read the best matches with get_file. If it finds nothing, GitHub may
+        not have indexed the repository: don't retry other words, switch to list_repo_files and
+        read the likely files with get_file.
+      request:
+        path: /search/code
+        query: {q: '{q}'}
+      params:
+        type: object
+        properties:
+          q: {type: string, minLength: 1, maxLength: 256, description: Words, identifiers and code qualifiers}
+          repo: {type: string, description: Repository (owner/name) to search}
+        required: [q]
+        additionalProperties: false
+      scope: [{type: github_code_search, param: q, repo_param: repo}]
+      pagination: {type: page, page_param: page, size_param: per_page, size: 30}
+      result:
+        items: $.items
+        columns:
+          - {name: path, path: path}
+          - {name: repo, path: repository.full_name}
+          - {name: match, path: text_matches.0.fragment, max_chars: 600}
+          - {name: url, path: html_url}
+    - name: get_file
+      description: >-
+        Read one file from an exposed repository, with numbered lines, so you can quote and
+        cite exact lines ("config.py, lines 12-40"). Given a folder path it lists the folder.
+        Read only the files you need; large files are cut off.
+      request:
+        path: /repos/{repo}/contents/{file_path}
+        query: {ref: '{branch}'}
+        segments: [file_path]
+      params:
+        type: object
+        properties:
+          repo: {type: string, description: Repository (owner/name)}
+          file_path: {type: string, minLength: 1, maxLength: 500, description: 'Path in the repository, e.g. backend/app/core/config.py'}
+          branch: {type: string, maxLength: 255, description: Branch, tag or commit (default branch if omitted)}
+        required: [repo, file_path]
+        additionalProperties: false
+      scope: [{type: param, param: repo}]
+      result:
+        items: $
+        columns:
+          - {name: path, path: path}
+          - {name: type, path: type}
+          - {name: size, path: size}
+          - {name: content, path: content, format: base64_lines, max_chars: 20000}
           - {name: url, path: html_url}

@@ -132,10 +132,48 @@ def restrict_github_search(query: str, repos: list[str]) -> str:
     return q + " " + " ".join(f"repo:{r}" for r in repos)
 
 
+def restrict_github_code_search(query: str, repos: list[str]) -> str:
+    """Code search: same guards as issue search (no repo:/org:/user:, no boolean tricks),
+    then repo: qualifiers for the exposed repositories. Code qualifiers like path:,
+    language:, filename: and extension: are fine: they can only narrow the search."""
+    q = (query or "").strip()
+    if not q:
+        raise ToolRejected("search_rejected", "The search query is empty.")
+    if len(q) > MAX_SEARCH_CHARS:
+        raise ToolRejected("search_rejected", "The search query is too long (max 256 chars).")
+    if any(c in q for c in "\0\r\n"):
+        raise ToolRejected("search_rejected", "The search query contains invalid characters.")
+    if _SCOPE_QUALIFIER.search(q):
+        raise ToolRejected(
+            "scope",
+            "Don't use repo:, org: or user: qualifiers; pass the `repo` parameter instead "
+            "(searches are limited to the exposed repositories).",
+        )
+    if _BOOLEAN.search(q) or "(" in q or ")" in q:
+        raise ToolRejected(
+            "search_rejected",
+            "AND/OR/NOT and parentheses aren't supported here; use plain terms and qualifiers.",
+        )
+    if not repos:
+        raise ToolRejected("scope", "No repositories are exposed for this source.")
+    if len(repos) > MAX_INJECTED_REPOS:
+        raise ToolRejected(
+            "scope",
+            f"Too many repositories to search at once; pass the `repo` parameter "
+            f"(one of the {len(repos)} exposed repositories).",
+        )
+    return q + " " + " ".join(f"repo:{r}" for r in repos)
+
+
 def github_repo_of(item: Any) -> str | None:
-    """'owner/name' of a search result (from repository_url)."""
+    """'owner/name' of a search result (issue search: repository_url; code search:
+    repository.full_name)."""
     if not isinstance(item, dict):
         return None
+    repo = item.get("repository")
+    full_name = repo.get("full_name") if isinstance(repo, dict) else None
+    if isinstance(full_name, str):
+        return full_name.lower()
     url = item.get("repository_url")
     if isinstance(url, str) and "/repos/" in url:
         return url.split("/repos/", 1)[1].strip("/").lower()
